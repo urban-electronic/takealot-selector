@@ -958,10 +958,11 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
     const failures: string[] = [];
     let success = 0;
     let alreadyListed = 0;
+    let notSubmitted = 0;
     const listingStore = getActiveStoreId();
     for (let i = 0; i < targets.length; i += 1) {
       if (getActiveStoreId() !== listingStore) {
-        failures.push(`店铺已切换，剩余 ${targets.length - i} 个未提交。`);
+        notSubmitted = targets.length - i;
         break;
       }
       const product = targets[i];
@@ -981,8 +982,8 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
     // 整批只回传一次，不跟 listOneOffer 逐个叠请求。
     if (success > 0 && getActiveStoreId() === listingStore) void syncWishlistNow(true);
     setListResult({
-      ok: failures.length === 0,
-      message: `批量上架完成：成功 ${success} 个${alreadyListed ? `，已有报价 ${alreadyListed} 个` : ''}${failures.length ? `，有问题的提交 —— ${failures.join('；')}` : ''}。RRP 按售价 ×${RRP_MULTIPLIER} 提交。`,
+      ok: failures.length === 0 && notSubmitted === 0,
+      message: `批量上架完成：成功 ${success} 个${alreadyListed ? `，已有报价 ${alreadyListed} 个` : ''}${failures.length ? `，失败 ${failures.length} 个 —— ${failures.join('；')}` : ''}${notSubmitted ? `，店铺已切换，${notSubmitted} 个未提交` : ''}。RRP 按售价 ×${RRP_MULTIPLIER} 提交。`,
     });
   };
 
