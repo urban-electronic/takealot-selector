@@ -886,7 +886,7 @@ export interface SellerSyncCreate {
 }
 export interface SellerSyncSkip { plid: string; skus: string[]; reason: string }
 export interface SellerSyncStats {
-  seller_offer_count: number; seller_group_count: number; local_product_count: number;
+  source_offer_count?: number; seller_offer_count: number; seller_group_count: number; local_product_count: number;
   update_count: number; create_count: number; unchanged_count: number;
   skip_count: number; rename_count: number;
 }
@@ -901,16 +901,17 @@ export interface SellerSyncResult {
 }
 // plids 是可选的收窄口径：整库同步会一次新增一百多条商品，排查某几个 SKU 时
 // 只同步关心的那几条，写进去的范围才和界面上看到的一致。
-const sellerSyncBody = (plids?: string[], token?: string, createOnly = false) => JSON.stringify({
+const sellerSyncBody = (plids?: string[], token?: string, createOnly = false, buyableOnly = false) => JSON.stringify({
   ...(token ? { token } : {}),
   ...(plids?.length || createOnly ? { plids } : {}),
   ...(createOnly ? { create_only: true } : {}),
+  ...(buyableOnly ? { buyable_only: true } : {}),
 });
 
-export const previewSellerSync = (plids?: string[], createOnly = false, storeId = getActiveStoreId()) =>
-  request<SellerSyncResult>('/api/products/seller-sync/preview', { method: 'POST', headers: { 'X-Store-ID': storeId }, body: sellerSyncBody(plids, undefined, createOnly) });
-export const applySellerSync = (token: string, plids?: string[], createOnly = false, storeId = getActiveStoreId()) =>
-  request<SellerSyncResult>('/api/products/seller-sync/apply', { method: 'POST', headers: { 'X-Store-ID': storeId }, body: sellerSyncBody(plids, token, createOnly) });
+export const previewSellerSync = (plids?: string[], createOnly = false, storeId = getActiveStoreId(), buyableOnly = false) =>
+  request<SellerSyncResult>('/api/products/seller-sync/preview', { method: 'POST', headers: { 'X-Store-ID': storeId }, body: sellerSyncBody(plids, undefined, createOnly, buyableOnly) });
+export const applySellerSync = (token: string, plids?: string[], createOnly = false, storeId = getActiveStoreId(), buyableOnly = false) =>
+  request<SellerSyncResult>('/api/products/seller-sync/apply', { method: 'POST', headers: { 'X-Store-ID': storeId }, body: sellerSyncBody(plids, token, createOnly, buyableOnly) });
 
 export const getAutomaticPricing = (): Promise<any> => request('/api/automatic-pricing');
 export const configureAutomaticPricing = (product: string, offer: string, rule: unknown): Promise<any> => request(`/api/automatic-pricing/${product}/${offer}`, { method: 'PUT', body: JSON.stringify(rule) });
