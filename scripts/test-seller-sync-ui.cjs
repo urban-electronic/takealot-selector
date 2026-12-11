@@ -16,12 +16,13 @@ const { MemoryRouter } = require('react-router-dom');
 
 let listCalls = 0, listFailure = false;
 const api = { getProducts: async () => { listCalls += 1; if (listFailure) throw Error('fixture list offline'); return []; }, getImageUrl: x => x, updateProduct: () => { throw Error('sync suite must not write'); } };
-let source = 'remote', previewCalls = 0, appliedTokens = [], pendingPreview = [];
+let source = 'remote', storeId = 'default-store', previewCalls = 0, appliedTokens = [], pendingPreview = [];
+const previewArgs = [];
 const remote = {
-  previewSellerSync: () => { previewCalls += 1; return new Promise((resolve, reject) => pendingPreview.push({ resolve, reject })); },
-  applySellerSync: token => { appliedTokens.push(token); return Promise.resolve({ ...PLAN, applied: { created: 1, updated: 1, renamed: 1, moved: { inventory_adjustments: 2 } } }); },
+  previewSellerSync: (...args) => { previewArgs.push(args); previewCalls += 1; return new Promise((resolve, reject) => pendingPreview.push({ resolve, reject })); },
+  applySellerSync: (...args) => { appliedTokens.push(args); return Promise.resolve({ applied: { created: 1, updated: 0, renamed: 0, moved: {} } }); },
   getStoreStorageKey: x => x, readStoreStorage: x => localStorage.getItem(x),
-  getActiveStoreId: () => 'default-store', getStores: () => Promise.resolve([]),
+  getActiveStoreId: () => storeId, getStores: () => Promise.resolve([]),
 };
 function localModule(name, fromFile) { if (typeof name !== 'string' || !name.startsWith('.')) return null; for (const ext of ['.ts', '.tsx']) { const target = path.resolve(path.dirname(fromFile), name + ext); if (!fs.existsSync(target)) continue; const m = new Module(target, module); m.filename = target; m.paths = Module._nodeModulePaths(path.dirname(target)); const orig = m.require.bind(m); m.require = n => localModule(n, target) || orig(n); m._compile(ts.transpileModule(fs.readFileSync(target, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 } }).outputText, target); return m.exports; } return null; }
 function compile(file, mocks = {}) { const m = new Module(file, module); m.filename = file; m.paths = Module._nodeModulePaths(path.dirname(file)); const orig = m.require.bind(m); m.require = n => n in mocks ? mocks[n] : (localModule(n, file) || orig(n)); m._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 } }).outputText, file); return m.exports; }
@@ -78,6 +79,42 @@ const body = () => document.body.textContent;
   assert.ok(document.querySelector('[aria-label="同步卖家后台预览"]'));
   await act(async () => click(button('关闭')));
   assert.equal(document.querySelector('[aria-label="同步卖家后台预览"]'), null);
+
+  // A candidate is applied only after previewing the same explicit PLIDs for the same store.
+  storeId = 'thepalace';
+  await act(async () => click(button('同步卖家后台')));
+  await act(async () => pendingPreview.shift().resolve(PLAN));
+  const input = document.getElementById('seller-sync-plids');
+  assert.ok(input, 'Seller sync preview must offer a PLID field for create-only import');
+  const enter = value => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  };
+  const selected = { ...PLAN, stats: { ...PLAN.stats, update_count: 0, create_count: 1, rename_count: 0 },
+    updates: [], creates: [{ plid: '104036518', product_name: 'Fixture missing product', sku: 'fixture-sku' }], token: 'create-token' };
+  const previewSelected = async () => {
+    await act(async () => click(button('预览指定 PLID')));
+    assert.deepEqual(previewArgs.at(-1), [['104036518'], true, 'thepalace']);
+    await act(async () => pendingPreview.shift().resolve(selected));
+  };
+  await act(async () => enter('104036518'));
+  await previewSelected();
+  assert.match(body(), /Fixture missing product/);
+  await act(async () => enter('96097290'));
+  assert.equal(button('确认仅新增').disabled, true);
+  await act(async () => enter('104036518'));
+  storeId = 'other-store';
+  await act(async () => click(button('确认仅新增')));
+  assert.deepEqual(appliedTokens, [], 'Switching stores invalidates preview');
+  storeId = 'thepalace';
+  await act(async () => click(button('同步卖家后台')));
+  await act(async () => pendingPreview.shift().resolve(PLAN));
+  await previewSelected();
+  const beforeImport = listCalls;
+  await act(async () => click(button('确认仅新增')));
+  assert.deepEqual(appliedTokens, [['create-token', ['104036518'], true, 'thepalace']]);
+  assert.ok(listCalls > beforeImport);
+  assert.match(body(), /新增 1 个商品/);
 
   // 4. 本地数据源不显示同步入口（卖家资料只有远程库有）。
   source = 'local';
