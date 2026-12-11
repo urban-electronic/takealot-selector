@@ -188,14 +188,14 @@ function variantSpec(label: string, allLabels: string[]): string {
   return label.slice(0, 12) || '待确认';
 }
 
-export default function ProductList({ operationsOnly = false }: { operationsOnly?: boolean } = {}) {
+export default function ProductList() {
   const api = useApi();
   const { dataSource } = useDataSource();
   // 「同步卖家后台」的预览结果。同步只改商品主档，不改展示方式——同步完，
   // 商品就是普通产品行，用原来的搜索框和表格就能看到，没有第二套结果页。
   const [syncPlan, setSyncPlan] = useState<SellerSyncResult | null>(null);
   const [syncPlidInput, setSyncPlidInput] = useState('');
-  const [syncScope, setSyncScope] = useState<{ storeId: string; plids: string[]; input: string; buyableOnly: boolean } | null>(null);
+  const [syncScope, setSyncScope] = useState<{ storeId: string; plids: string[]; input: string; buyableOnly: boolean | 'enabled' } | null>(null);
   const syncLock = useRef(false);
   useEffect(() => {
     if (!syncPlan) return;
@@ -210,7 +210,7 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
   /** 成功类提示单独一个状态：用 role="status" 播报，不会被读屏当成错误 */
   const [assistNotice, setAssistNotice] = useState('');
   const [wishlistBusy, setWishlistBusy] = useState(false);
-  const readSellerPlan = async (createOnly: boolean, buyableOnly = false) => {
+  const readSellerPlan = async (createOnly: boolean, buyableOnly: boolean | 'enabled' = false) => {
     if (syncLock.current) return;
     const input = syncPlidInput;
     const plids = [...new Set(input.trim().split(/[\s,，、]+/).filter(Boolean))];
@@ -224,14 +224,15 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
     setAssistBusy(true); setAssistError(''); setAssistNotice('');
     try {
       if (buyableOnly && !createOnly) return;
-      const plan = buyableOnly ? await previewSellerSync(undefined, true, storeId, true) : await previewSellerSync(createOnly ? plids : undefined, createOnly, storeId);
+      const plan = buyableOnly ? await previewSellerSync(undefined, true, storeId, buyableOnly) : await previewSellerSync(createOnly ? plids : undefined, createOnly, storeId);
       if (getActiveStoreId() !== storeId) { setSyncPlan(null); return; }
       setSyncPlan(plan);
       if (createOnly) setSyncScope({ storeId, plids: buyableOnly ? [] : plids, input, buyableOnly });
     } catch (e) { setAssistError(e instanceof Error ? e.message : '读取失败，请重试'); }
     finally { syncLock.current = false; setAssistBusy(false); }
   };
-  const previewAssist = () => void readSellerPlan(false);
+  const palaceCatalog = getActiveStoreId() === '40694f12-aed7-4abf-8837-09febffac328';
+  const previewAssist = () => void readSellerPlan(palaceCatalog, palaceCatalog ? 'enabled' : false);
   const applyAssist = async () => {
     if (!syncPlan || !syncScope || syncLock.current || syncScope.input !== syncPlidInput || !syncPlan.stats.create_count) return;
     if (getActiveStoreId() !== syncScope.storeId) {
@@ -242,7 +243,7 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
     setSyncScope(null);
     setAssistBusy(true); setAssistError(''); setAssistNotice('');
     try {
-      const result = syncScope.buyableOnly ? await applySellerSync(syncPlan.token, undefined, true, syncScope.storeId, true) : await applySellerSync(syncPlan.token, syncScope.plids, true, syncScope.storeId);
+      const result = syncScope.buyableOnly ? await applySellerSync(syncPlan.token, undefined, true, syncScope.storeId, syncScope.buyableOnly) : await applySellerSync(syncPlan.token, syncScope.plids, true, syncScope.storeId);
       if (getActiveStoreId() !== syncScope.storeId) { setSyncPlan(null); return; }
       const created = result.applied?.created;
       if (created === undefined) throw new Error('未收到同步结果，请刷新列表确认后重新预览。');
@@ -698,7 +699,6 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
   // 勾选列钉死在最左：列顺序存了 localStorage，早前拖过列的用户会把它留在右侧，
   // 窄屏横向一滚就找不到批量上架的入口；它也不能被列设置关掉。
   const renderColumns = (() => {
-    if (operationsOnly) return ['select', 'image', 'product_name', 'sku', 'actual_sale_price_zar', 'actions'];
     const base = columnOrder.filter(key => visibleColumns.has(key) && (showMarketPrice || key !== 'market_prices'));
     return base.includes('select') ? ['select', ...base.filter(k => k !== 'select')] : ['select', ...base];
   })();
@@ -847,7 +847,7 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
   // 上架口径：售价取产品已有售价，RRP = 售价 × 1.5，不传 SKU（平台生成数字串），
   // 不传交期（= 不预售，库存等入仓）。倍数显式传给后端而不是靠默认值，
   // 这样弹窗上写的数字和真正提交的数字出自同一个常量。
-  const listOneOffer = async (product: Product): Promise<{ ok: boolean; message: string; alreadyListed?: boolean }> => {
+  const listOneOffer = async (product: Product): Promise<{ ok: boolean; message: string }> => {
     const label = `#${product.product_no ?? ''}`;
     try {
       const result = await api.listProductOffer(product.id, { rrp_multiplier: RRP_MULTIPLIER });
@@ -875,7 +875,7 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
       }
       // 变体全部早就有报价：不是失败，只是没有可提交的东西。
       if (!listedCount && skipped.length) {
-        return { ok: true, alreadyListed: true, message: `${label} 无需上架：${skipped.length} 个变体本店都已有报价` };
+        return { ok: true, message: `${label} 无需上架：${skipped.length} 个变体本店都已有报价` };
       }
       const facts = [`售价 R${result.selling_price}`, `RRP R${result.rrp}`];
       if (result.sku) facts.push(`SKU ${result.sku}`);
@@ -957,14 +957,7 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
     if (!targets.length) return;
     const failures: string[] = [];
     let success = 0;
-    let alreadyListed = 0;
-    let notSubmitted = 0;
-    const listingStore = getActiveStoreId();
     for (let i = 0; i < targets.length; i += 1) {
-      if (getActiveStoreId() !== listingStore) {
-        notSubmitted = targets.length - i;
-        break;
-      }
       const product = targets[i];
       setListBatchProgress(`上架中 ${i + 1}/${targets.length}`);
       setListingIds(prev => new Set(prev).add(product.id));
@@ -974,16 +967,15 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
         next.delete(product.id);
         return next;
       });
-      if (outcome.alreadyListed) alreadyListed += 1;
-      else if (outcome.ok) success += 1;
+      if (outcome.ok) success += 1;
       else failures.push(outcome.message);
     }
     setListBatchProgress('');
     // 整批只回传一次，不跟 listOneOffer 逐个叠请求。
-    if (success > 0 && getActiveStoreId() === listingStore) void syncWishlistNow(true);
+    if (success > 0) void syncWishlistNow(true);
     setListResult({
-      ok: failures.length === 0 && notSubmitted === 0,
-      message: `批量上架完成：成功 ${success} 个${alreadyListed ? `，已有报价 ${alreadyListed} 个` : ''}${failures.length ? `，失败 ${failures.length} 个 —— ${failures.join('；')}` : ''}${notSubmitted ? `，店铺已切换，${notSubmitted} 个未提交` : ''}。RRP 按售价 ×${RRP_MULTIPLIER} 提交。`,
+      ok: failures.length === 0,
+      message: `批量上架完成：成功 ${success} 个${failures.length ? `，失败 ${failures.length} 个 —— ${failures.join('；')}` : ''}。RRP 按售价 ×${RRP_MULTIPLIER} 提交。`,
     });
   };
 
@@ -1602,7 +1594,8 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
         return (
           <>
             <Link to={`/products/${p.id}${taskMode ? '?edit=1&from=task' : ''}`} className={`btn btn-sm ${taskMode ? 'btn-primary' : 'btn-outline'}`}>{taskMode ? '修改资料' : '详情'}</Link>
-            {!operationsOnly && <button
+            {/* 采购登记：和补货计划页同一个入口习惯，点开弹窗填数量/总价/日期/状态。 */}
+            <button
               type="button"
               className="btn btn-outline btn-sm"
               style={{ marginLeft: 4 }}
@@ -1610,7 +1603,7 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
               onClick={e => { e.stopPropagation(); openBuy(p); }}
             >
               采购登记
-            </button>}
+            </button>
             {/* 单条上架：点一下就用产品现有售价 + RRP 1.5 倍提交，不再中转详情页。 */}
             <button
               type="button"
@@ -1620,7 +1613,7 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
               title={dataSource !== 'remote'
                 ? '上架要走卖家 API（令牌在服务端），只在远程数据源可用'
                 : `按售价 R${p.actual_sale_price_zar ?? '—'} 上架，RRP = 售价 ×${RRP_MULTIPLIER}；不预售，SKU 由平台生成`}
-              onClick={e => { e.stopPropagation(); if (operationsOnly) setListBatchPlan([p]); else void handleListOffer(p); }}
+              onClick={e => { e.stopPropagation(); void handleListOffer(p); }}
             >
               {listingIds.has(p.id) ? '上架中…' : '上架'}
             </button>
@@ -1698,9 +1691,8 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
 
   return (
     <div className="product-list-page">
-      {operationsOnly && <div className="operations-note"><strong>The Palace · 代运营</strong><p>同步卖家商品，在列表核对 SKU、变体和售价，再勾选商品确认上架。此工作台无需采购登记或入库。</p></div>}
       <div className="product-list-header">
-        <h2>{archivedMode ? '废品库' : maintenanceMode ? '资料维护' : operationsOnly ? 'The Palace · 上架工作台' : '产品列表'} ({products.length})</h2>
+        <h2>{archivedMode ? '废品库' : maintenanceMode ? '资料维护' : '产品列表'} ({products.length})</h2>
         {maintenanceMode && <div style={{ display: 'flex', gap: 8 }}><button className="btn btn-outline" disabled={assistBusy || loading} onClick={previewAssist}>{assistBusy ? '读取中…' : '同步卖家后台'}</button><Link to="/products" className="btn btn-outline">返回产品列表</Link></div>}
         {!archivedMode && !maintenanceMode && dataSource === 'remote' && <button className="btn btn-outline seller-assist-shortcut" disabled={assistBusy || loading} title="预览卖家资料，或按指定 PLID 仅新增商品" onClick={previewAssist}>{assistBusy ? '读取中…' : '同步卖家后台'}</button>}
         {/* 不再用 dataSource / maintenance 把按钮藏起来：本地数据源或资料维护页下
@@ -1775,12 +1767,12 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
           <label htmlFor="seller-sync-plids">仅新增：商品 PLID（最多 200 个）</label>
           <input id="seller-sync-plids" className="form-input" value={syncPlidInput} disabled={assistBusy} onChange={e => setSyncPlidInput(e.target.value)} placeholder="用逗号或空格分隔" />
           <button className="btn btn-outline" disabled={assistBusy} onClick={() => void readSellerPlan(true)}>预览指定 PLID</button>
-          <button className="btn btn-outline" disabled={assistBusy} onClick={() => void readSellerPlan(true, true)}>预览在售商品（仅新增）</button>
+          <button className="btn btn-outline" disabled={assistBusy} onClick={() => void readSellerPlan(true, palaceCatalog ? 'enabled' : true)}>{palaceCatalog ? '重新读取已启用商品' : '预览在售商品（仅新增）'}</button>
           {assistError && <p role="alert">{assistError}</p>}
-          {syncScope && <p>店铺：{syncScope.storeId}；本次{syncScope.buyableOnly ? '仅新增在售商品' : '仅新增指定 PLID'}，已存在或身份冲突的商品会跳过。若指定商品未出现在预览中，请核对它是否属于本店卖家后台。</p>}
+          {syncScope && <p>店铺：{syncScope.storeId}；本次{syncScope.buyableOnly ? (syncScope.buyableOnly === 'enabled' ? '仅同步已启用商品' : '仅新增在售商品') : '仅新增指定 PLID'}，已存在或身份冲突的商品会跳过。若指定商品未出现在预览中，请核对它是否属于本店卖家后台。</p>}
           <p>卖家后台 {syncPlan.stats.source_offer_count ?? syncPlan.stats.seller_offer_count} 条报价；本次范围 {syncPlan.stats.seller_offer_count} 条报价，归并为 {syncPlan.stats.seller_group_count} 个商品。</p>
           <h3>拟更新 {syncPlan.stats.update_count} 个、新增 {syncPlan.stats.create_count} 个，跳过 {syncPlan.stats.skip_count} 个</h3>
-          <p>{syncScope ? (syncScope.buyableOnly ? '范围：只导入卖家接口标为可购买、本地缺失的商品与在售变体。' : '范围：只新增指定 PLID 中本地缺失的商品。') : '范围：仅2026年10月1日起在程序登记的已有产品，不新增商品。'}来源：本店卖家 API（可能来自最多 30 分钟的缓存）。只写卖家资料里确实有的字段：SKU、标题、图片、TSIN、尺寸重量、本店售价、链接。<strong>采购成本、库存、利润不会被写入</strong>，同步完仍需人工补。同步只改商品主档，不改展示方式——商品还是原来那张表里的行。</p>
+          <p>{syncScope ? (syncScope.buyableOnly === 'enabled' ? '范围：从卖家后台同步已启用、但本地缺失的商品，含暂不可购买的报价。已停用报价不导入。' : syncScope.buyableOnly ? '范围：只导入卖家接口标为可购买、本地缺失的商品与在售变体。' : '范围：只新增指定 PLID 中本地缺失的商品。') : '范围：仅2026年10月1日起在程序登记的已有产品，不新增商品。'}来源：本店卖家 API{syncScope?.buyableOnly === 'enabled' ? '（预览时重新读取）' : '（可能来自最多 30 分钟的缓存）'}。只写卖家资料里确实有的字段：SKU、标题、图片、TSIN、尺寸重量、本店售价、链接。<strong>采购成本、库存、利润不会被写入</strong>，同步完仍需人工补。同步只改商品主档，不改展示方式——商品还是原来那张表里的行。</p>
           {syncPlan.stats.rename_count > 0 && <p>{syncPlan.stats.rename_count} 个 SKU 会按卖家后台更正；旧值留档，库存流水与发运记录一并迁移。多规格对不上的一律跳过，不猜。</p>}
           <div className="seller-assist-table-scroll" role="region" aria-label="同步明细" tabIndex={0}><table style={{ width: '100%' }}><thead><tr><th>商品</th><th>将写入</th><th>说明</th></tr></thead><tbody>
             {syncPlan.updates.map(item => <tr key={`u-${item.plid}`}>
@@ -1990,7 +1982,7 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
         </button>
 
         {/* 列设置按钮 */}
-        {!operationsOnly && <div className="col-settings-wrapper" ref={colPanelRef}>
+        <div className="col-settings-wrapper" ref={colPanelRef}>
           <button
             className="btn btn-outline btn-sm"
             onClick={() => setColPanelOpen(!colPanelOpen)}
@@ -2017,9 +2009,9 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
               ))}
             </div>
           )}
-        </div>}
+        </div>
 
-        {!operationsOnly && <button
+        <button
           className="btn btn-outline btn-sm"
           disabled={labelCount === 0 || labelLoading}
           title={
@@ -2032,7 +2024,7 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
           onClick={downloadLabels}
         >
           {labelLoading ? '生成中…' : `下载标签${labelCount > 0 ? ` (${labelCount})` : ''}`}
-        </button>}
+        </button>
 
         {/* 批量上架：勾选的 SKU 先归到产品，再逐个提交；一次建多条 offer 是不可逆的
             写操作，所以先弹确认，把口径（售价/RRP 倍数/不预售）写清楚再动手。 */}
@@ -2051,7 +2043,7 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
           </button>
         )}
 
-        {!operationsOnly && <button
+        <button
           className="btn btn-primary btn-sm"
           disabled={selectedSkus.size === 0}
           title={selectedProductIds.size === 0
@@ -2065,7 +2057,7 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
           }}
         >
           加入装箱单{selectedSkus.size > 0 ? ` (${selectedSkus.size})` : ''}
-        </button>}
+        </button>
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
