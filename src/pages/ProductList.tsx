@@ -223,7 +223,8 @@ export default function ProductList() {
     setSyncScope(null);
     setAssistBusy(true); setAssistError(''); setAssistNotice('');
     try {
-      const plan = await previewSellerSync(createOnly && !buyableOnly ? plids : undefined, createOnly, storeId, buyableOnly);
+      if (buyableOnly && !createOnly) return;
+      const plan = buyableOnly ? await previewSellerSync(undefined, true, storeId, true) : await previewSellerSync(createOnly ? plids : undefined, createOnly, storeId);
       if (getActiveStoreId() !== storeId) { setSyncPlan(null); return; }
       setSyncPlan(plan);
       if (createOnly) setSyncScope({ storeId, plids: buyableOnly ? [] : plids, input, buyableOnly });
@@ -241,7 +242,7 @@ export default function ProductList() {
     setSyncScope(null);
     setAssistBusy(true); setAssistError(''); setAssistNotice('');
     try {
-      const result = await applySellerSync(syncPlan.token, syncScope.plids, true, syncScope.storeId, syncScope.buyableOnly);
+      const result = syncScope.buyableOnly ? await applySellerSync(syncPlan.token, undefined, true, syncScope.storeId, true) : await applySellerSync(syncPlan.token, syncScope.plids, true, syncScope.storeId);
       if (getActiveStoreId() !== syncScope.storeId) { setSyncPlan(null); return; }
       const created = result.applied?.created;
       if (created === undefined) throw new Error('未收到同步结果，请刷新列表确认后重新预览。');
