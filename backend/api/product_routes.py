@@ -658,19 +658,21 @@ class SellerSyncRequest(BaseModel):
     token: Optional[str] = None
     create_only: bool = False
     buyable_only: bool = False
+    enabled_only: bool = False
     # 只同步指定 PLID。整库同步会把卖家后台 480+ 个商品一次性灌进选品库，
     # 而用户常常只关心其中几条（例如刚改过 SKU 的那几个），所以留一个收窄口径。
     plids: Optional[List[str]] = None
 
 
-async def _seller_offers(db: Session, store_id: str) -> List[Dict[str, Any]]:
+async def _seller_offers(db: Session, store_id: str, *, fresh=False) -> List[Dict[str, Any]]:
     """读一次卖家资料。45 秒预算小于前端 90 秒，超时是「没读完」而不是「没商品」。"""
     from services.takealot_seller_api import configured_key, _load_offers
     key = configured_key(db, store_id)
     if not key:
         raise HTTPException(400, '卖家资料尚未接入，请联系管理员')
     try:
-        return await asyncio.wait_for(asyncio.to_thread(_load_offers, key), timeout=45)
+        read = asyncio.to_thread(_load_offers, key, fresh=True) if fresh else asyncio.to_thread(_load_offers, key)
+        return await asyncio.wait_for(read, timeout=45)
     except Exception as error:
         raise HTTPException(503, f'卖家资料暂时无法读取（{_read_reason(error)}），请稍后重试')
 
@@ -688,15 +690,19 @@ async def seller_sync(data: SellerSyncRequest, request: Request, db: Session = D
     计划，预览与写入之间只要本地商品或卖家资料变了，apply 就会被拒。
     """
     from services.seller_catalog_sync import SellerSyncConflict, apply_plan, build_plan, SYNC_EXISTING_SINCE, SELLER_SYNC_WRITE_PAUSED
+    if data.enabled_only and (store_id != '40694f12-aed7-4abf-8837-09febffac328' or data.buyable_only or not data.create_only or data.plids):
+        raise HTTPException(422, '已启用商品同步仅适用于 The Palace，仅新增且不能混用指定 PLID')
     if data.buyable_only and (not data.create_only or data.plids):
         raise HTTPException(422, '在售导入只能使用仅新增模式，且不能混用指定 PLID')
-    if data.create_only and not data.buyable_only and (not data.plids or len(data.plids) > 200
+    if data.create_only and not (data.buyable_only or data.enabled_only) and (not data.plids or len(data.plids) > 200
                              or any(not p.isascii() or not p.isdecimal() for p in data.plids)):
         raise HTTPException(422, '仅新增同步必须明确指定有效的 PLID')
     if request.url.path.endswith('/apply') and SELLER_SYNC_WRITE_PAUSED and not data.create_only:
         raise HTTPException(409, '卖家同步写入已暂停：需先核对并回退上一批同步，请勿重复确认')
-    plan = build_plan(db, store_id, await _seller_offers(db, store_id), plids=data.plids, existing_since=None if data.create_only else SYNC_EXISTING_SINCE,
-                      create_only=data.create_only, buyable_only=data.buyable_only)
+    offers = (await _seller_offers(db, store_id, fresh=True)
+              if data.enabled_only and request.url.path.endswith('/preview') else await _seller_offers(db, store_id))
+    plan = build_plan(db, store_id, offers, plids=data.plids, existing_since=None if data.create_only else SYNC_EXISTING_SINCE,
+                      create_only=data.create_only, buyable_only=data.buyable_only, enabled_only=data.enabled_only)
     applied = None
     if request.url.path.endswith('/apply'):
         if not data.token or data.token != plan['token']:
