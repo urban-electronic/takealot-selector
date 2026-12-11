@@ -111,7 +111,7 @@ def _offer_digest(key, extra_fields=()):
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def _load_offers(key, extra_fields=()):
+def _load_offers(key, extra_fields=(), *, fresh=False):
     """调用方最多等45秒；单个在途读取完成前，同一配置复用它，其他配置报忙。
 
     在途线程只读平台并更新真实缓存，不触碰调用方DB；超时不伪造完整/空列表。
@@ -121,16 +121,18 @@ def _load_offers(key, extra_fields=()):
     global _active_offer_read
     extra = tuple(dict.fromkeys(str(f) for f in extra_fields if f))
     digest = _offer_digest(key, extra)
+    dispatch_key = (digest, bool(fresh))
     with _offer_dispatch_lock:
         active = _active_offer_read
         if active is not None and not active[1].done():
-            if active[0] != digest:
+            if active[0] != dispatch_key:
                 raise ValueError('卖家资料读取正忙，请稍后重试')
             future = active[1]
         else:
             deadline = time.monotonic() + OFFERS_READ_WAIT_SECONDS
-            future = _offer_pool.submit(_load_offers_serialized, key, deadline, extra)
-            _active_offer_read = (digest, future)
+            future = (_offer_pool.submit(_load_offers_serialized, key, deadline, extra, True)
+                      if fresh else _offer_pool.submit(_load_offers_serialized, key, deadline, extra))
+            _active_offer_read = (dispatch_key, future)
     try:
         return future.result(timeout=OFFERS_READ_WAIT_SECONDS)
     except FutureTimeout:
@@ -139,7 +141,7 @@ def _load_offers(key, extra_fields=()):
         raise ValueError('卖家资料读取已到时，尚有请求未退出，请稍后重试') from None
 
 
-def _load_offers_serialized(key, deadline, extra_fields=()):
+def _load_offers_serialized(key, deadline, extra_fields=(), fresh=False):
     """At most five pages per refresh; serialized and cached for 30 minutes."""
     extra = tuple(dict.fromkeys(str(f) for f in extra_fields if f))
     digest = _offer_digest(key, extra)
@@ -147,7 +149,7 @@ def _load_offers_serialized(key, deadline, extra_fields=()):
     with _offers_read_lock():
         state = _cache.setdefault(digest, {'rows': [], 'expires': 0, 'retry': 0})
         now = time.monotonic()
-        if now < state['expires']:
+        if not fresh and now < state['expires']:
             return state['rows']
         if now < state['retry']:
             # 冷却期内要沿用上一次的真实原因：否则 401（密钥坏了）在 5 分钟冷却里
