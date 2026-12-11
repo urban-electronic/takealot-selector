@@ -188,7 +188,7 @@ function variantSpec(label: string, allLabels: string[]): string {
   return label.slice(0, 12) || '待确认';
 }
 
-export default function ProductList() {
+export default function ProductList({ operationsOnly = false }: { operationsOnly?: boolean } = {}) {
   const api = useApi();
   const { dataSource } = useDataSource();
   // 「同步卖家后台」的预览结果。同步只改商品主档，不改展示方式——同步完，
@@ -698,6 +698,7 @@ export default function ProductList() {
   // 勾选列钉死在最左：列顺序存了 localStorage，早前拖过列的用户会把它留在右侧，
   // 窄屏横向一滚就找不到批量上架的入口；它也不能被列设置关掉。
   const renderColumns = (() => {
+    if (operationsOnly) return ['select', 'image', 'product_name', 'sku', 'actual_sale_price_zar', 'actions'];
     const base = columnOrder.filter(key => visibleColumns.has(key) && (showMarketPrice || key !== 'market_prices'));
     return base.includes('select') ? ['select', ...base.filter(k => k !== 'select')] : ['select', ...base];
   })();
@@ -846,7 +847,7 @@ export default function ProductList() {
   // 上架口径：售价取产品已有售价，RRP = 售价 × 1.5，不传 SKU（平台生成数字串），
   // 不传交期（= 不预售，库存等入仓）。倍数显式传给后端而不是靠默认值，
   // 这样弹窗上写的数字和真正提交的数字出自同一个常量。
-  const listOneOffer = async (product: Product): Promise<{ ok: boolean; message: string }> => {
+  const listOneOffer = async (product: Product): Promise<{ ok: boolean; message: string; alreadyListed?: boolean }> => {
     const label = `#${product.product_no ?? ''}`;
     try {
       const result = await api.listProductOffer(product.id, { rrp_multiplier: RRP_MULTIPLIER });
@@ -874,7 +875,7 @@ export default function ProductList() {
       }
       // 变体全部早就有报价：不是失败，只是没有可提交的东西。
       if (!listedCount && skipped.length) {
-        return { ok: true, message: `${label} 无需上架：${skipped.length} 个变体本店都已有报价` };
+        return { ok: true, alreadyListed: true, message: `${label} 无需上架：${skipped.length} 个变体本店都已有报价` };
       }
       const facts = [`售价 R${result.selling_price}`, `RRP R${result.rrp}`];
       if (result.sku) facts.push(`SKU ${result.sku}`);
@@ -956,7 +957,13 @@ export default function ProductList() {
     if (!targets.length) return;
     const failures: string[] = [];
     let success = 0;
+    let alreadyListed = 0;
+    const listingStore = getActiveStoreId();
     for (let i = 0; i < targets.length; i += 1) {
+      if (getActiveStoreId() !== listingStore) {
+        failures.push(`店铺已切换，剩余 ${targets.length - i} 个未提交。`);
+        break;
+      }
       const product = targets[i];
       setListBatchProgress(`上架中 ${i + 1}/${targets.length}`);
       setListingIds(prev => new Set(prev).add(product.id));
@@ -966,15 +973,16 @@ export default function ProductList() {
         next.delete(product.id);
         return next;
       });
-      if (outcome.ok) success += 1;
+      if (outcome.alreadyListed) alreadyListed += 1;
+      else if (outcome.ok) success += 1;
       else failures.push(outcome.message);
     }
     setListBatchProgress('');
     // 整批只回传一次，不跟 listOneOffer 逐个叠请求。
-    if (success > 0) void syncWishlistNow(true);
+    if (success > 0 && getActiveStoreId() === listingStore) void syncWishlistNow(true);
     setListResult({
       ok: failures.length === 0,
-      message: `批量上架完成：成功 ${success} 个${failures.length ? `，失败 ${failures.length} 个 —— ${failures.join('；')}` : ''}。RRP 按售价 ×${RRP_MULTIPLIER} 提交。`,
+      message: `批量上架完成：成功 ${success} 个${alreadyListed ? `，已有报价 ${alreadyListed} 个` : ''}${failures.length ? `，有问题的提交 —— ${failures.join('；')}` : ''}。RRP 按售价 ×${RRP_MULTIPLIER} 提交。`,
     });
   };
 
@@ -1593,8 +1601,7 @@ export default function ProductList() {
         return (
           <>
             <Link to={`/products/${p.id}${taskMode ? '?edit=1&from=task' : ''}`} className={`btn btn-sm ${taskMode ? 'btn-primary' : 'btn-outline'}`}>{taskMode ? '修改资料' : '详情'}</Link>
-            {/* 采购登记：和补货计划页同一个入口习惯，点开弹窗填数量/总价/日期/状态。 */}
-            <button
+            {!operationsOnly && <button
               type="button"
               className="btn btn-outline btn-sm"
               style={{ marginLeft: 4 }}
@@ -1602,7 +1609,7 @@ export default function ProductList() {
               onClick={e => { e.stopPropagation(); openBuy(p); }}
             >
               采购登记
-            </button>
+            </button>}
             {/* 单条上架：点一下就用产品现有售价 + RRP 1.5 倍提交，不再中转详情页。 */}
             <button
               type="button"
@@ -1612,7 +1619,7 @@ export default function ProductList() {
               title={dataSource !== 'remote'
                 ? '上架要走卖家 API（令牌在服务端），只在远程数据源可用'
                 : `按售价 R${p.actual_sale_price_zar ?? '—'} 上架，RRP = 售价 ×${RRP_MULTIPLIER}；不预售，SKU 由平台生成`}
-              onClick={e => { e.stopPropagation(); void handleListOffer(p); }}
+              onClick={e => { e.stopPropagation(); if (operationsOnly) setListBatchPlan([p]); else void handleListOffer(p); }}
             >
               {listingIds.has(p.id) ? '上架中…' : '上架'}
             </button>
@@ -1690,8 +1697,9 @@ export default function ProductList() {
 
   return (
     <div className="product-list-page">
+      {operationsOnly && <div className="operations-note"><strong>The Palace · 代运营</strong><p>同步卖家商品，在列表核对 SKU、变体和售价，再勾选商品确认上架。此工作台无需采购登记或入库。</p></div>}
       <div className="product-list-header">
-        <h2>{archivedMode ? '废品库' : maintenanceMode ? '资料维护' : '产品列表'} ({products.length})</h2>
+        <h2>{archivedMode ? '废品库' : maintenanceMode ? '资料维护' : operationsOnly ? 'The Palace · 上架工作台' : '产品列表'} ({products.length})</h2>
         {maintenanceMode && <div style={{ display: 'flex', gap: 8 }}><button className="btn btn-outline" disabled={assistBusy || loading} onClick={previewAssist}>{assistBusy ? '读取中…' : '同步卖家后台'}</button><Link to="/products" className="btn btn-outline">返回产品列表</Link></div>}
         {!archivedMode && !maintenanceMode && dataSource === 'remote' && <button className="btn btn-outline seller-assist-shortcut" disabled={assistBusy || loading} title="预览卖家资料，或按指定 PLID 仅新增商品" onClick={previewAssist}>{assistBusy ? '读取中…' : '同步卖家后台'}</button>}
         {/* 不再用 dataSource / maintenance 把按钮藏起来：本地数据源或资料维护页下
@@ -1981,7 +1989,7 @@ export default function ProductList() {
         </button>
 
         {/* 列设置按钮 */}
-        <div className="col-settings-wrapper" ref={colPanelRef}>
+        {!operationsOnly && <div className="col-settings-wrapper" ref={colPanelRef}>
           <button
             className="btn btn-outline btn-sm"
             onClick={() => setColPanelOpen(!colPanelOpen)}
@@ -2008,9 +2016,9 @@ export default function ProductList() {
               ))}
             </div>
           )}
-        </div>
+        </div>}
 
-        <button
+        {!operationsOnly && <button
           className="btn btn-outline btn-sm"
           disabled={labelCount === 0 || labelLoading}
           title={
@@ -2023,7 +2031,7 @@ export default function ProductList() {
           onClick={downloadLabels}
         >
           {labelLoading ? '生成中…' : `下载标签${labelCount > 0 ? ` (${labelCount})` : ''}`}
-        </button>
+        </button>}
 
         {/* 批量上架：勾选的 SKU 先归到产品，再逐个提交；一次建多条 offer 是不可逆的
             写操作，所以先弹确认，把口径（售价/RRP 倍数/不预售）写清楚再动手。 */}
@@ -2042,7 +2050,7 @@ export default function ProductList() {
           </button>
         )}
 
-        <button
+        {!operationsOnly && <button
           className="btn btn-primary btn-sm"
           disabled={selectedSkus.size === 0}
           title={selectedProductIds.size === 0
@@ -2056,7 +2064,7 @@ export default function ProductList() {
           }}
         >
           加入装箱单{selectedSkus.size > 0 ? ` (${selectedSkus.size})` : ''}
-        </button>
+        </button>}
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
