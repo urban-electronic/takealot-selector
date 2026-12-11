@@ -194,7 +194,7 @@ export default function App() {
           <Route path="/" element={<Dashboard />} />
           <Route path="/products" element={<ProductList />} />
           <Route path="/selection" element={<Selection />} />
-          <Route path="/listing" element={<ListingWorkbench />} />
+          <Route path="/listing" element={activeStore === "40694f12-aed7-4abf-8837-09febffac328" ? <ProductList operationsOnly /> : <ListingWorkbench />} />
           <Route path="/inventory" element={<Inventory />} />
           <Route path="/buybox" element={<Navigate to="/auto-pricing" replace />} />
           <Route path="/auto-pricing" element={<AutoPricing />} />
