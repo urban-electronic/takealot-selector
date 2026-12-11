@@ -186,7 +186,7 @@ def _create_payload(plid: str, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 def build_plan(db, store_id: str, offers: List[Dict[str, Any]],
                plids: Optional[List[str]] = None, existing_since: Optional[datetime] = None,
-               *, create_only: bool = False) -> Dict[str, Any]:
+               *, create_only: bool = False, buyable_only: bool = False) -> Dict[str, Any]:
     """算出「要更正什么、要新增什么、哪些跳过」，不写库。
 
     `plids` 用来收窄范围。整库同步会一次新增一百多个商品，而用户常常只关心其中
@@ -204,6 +204,12 @@ def build_plan(db, store_id: str, offers: List[Dict[str, Any]],
                 value = str(row.get(field) or '').strip()
                 if value:
                     seller_identities.setdefault((field, value), set()).add(plid)
+    source_count = len(offers)
+    if buyable_only:
+        if not create_only or wanted:
+            raise ValueError('buyable_only requires create_only without specified PLIDs')
+        offers = [row for row in offers if row.get('status') == 'buyable']
+        wanted = {str(row.get('productline_id') or '').strip() for row in offers} - {''}
     if wanted:
         # 没有 PLID 的孤儿行本来也不参与同步，收窄时一并排除，不要混进跳过数。
         offers = [row for row in offers
@@ -294,6 +300,7 @@ def build_plan(db, store_id: str, offers: List[Dict[str, Any]],
 
     stats = {
         'seller_offer_count': len(offers),
+        'source_offer_count': source_count,
         'seller_group_count': len(groups),
         'scope_count': len(wanted),
         'local_product_count': len(active),
@@ -308,6 +315,7 @@ def build_plan(db, store_id: str, offers: List[Dict[str, Any]],
     plan = {
         'store_id': store_id,
         'create_only': create_only,
+        'buyable_only': buyable_only,
         'stats': stats,
         'updates': updates,
         'creates': creates,
@@ -329,6 +337,7 @@ def _token(plan: Dict[str, Any]) -> str:
     signature = repr((
         plan['store_id'],
         plan['create_only'],
+        plan['buyable_only'],
         plan['stats'],
         # 范围也进签名：只同步 A 的预览不能拿去执行「整库」或「A+B」，否则用户以为
         # 只动了那几条，实际多写了一百多条。
