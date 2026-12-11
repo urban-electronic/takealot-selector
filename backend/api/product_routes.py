@@ -657,6 +657,7 @@ async def seller_coverage(
 class SellerSyncRequest(BaseModel):
     token: Optional[str] = None
     create_only: bool = False
+    buyable_only: bool = False
     # 只同步指定 PLID。整库同步会把卖家后台 480+ 个商品一次性灌进选品库，
     # 而用户常常只关心其中几条（例如刚改过 SKU 的那几个），所以留一个收窄口径。
     plids: Optional[List[str]] = None
@@ -687,13 +688,15 @@ async def seller_sync(data: SellerSyncRequest, request: Request, db: Session = D
     计划，预览与写入之间只要本地商品或卖家资料变了，apply 就会被拒。
     """
     from services.seller_catalog_sync import SellerSyncConflict, apply_plan, build_plan, SYNC_EXISTING_SINCE, SELLER_SYNC_WRITE_PAUSED
-    if data.create_only and (not data.plids or len(data.plids) > 200
+    if data.buyable_only and (not data.create_only or data.plids):
+        raise HTTPException(422, '在售导入只能使用仅新增模式，且不能混用指定 PLID')
+    if data.create_only and not data.buyable_only and (not data.plids or len(data.plids) > 200
                              or any(not p.isascii() or not p.isdecimal() for p in data.plids)):
         raise HTTPException(422, '仅新增同步必须明确指定有效的 PLID')
     if request.url.path.endswith('/apply') and SELLER_SYNC_WRITE_PAUSED and not data.create_only:
         raise HTTPException(409, '卖家同步写入已暂停：需先核对并回退上一批同步，请勿重复确认')
     plan = build_plan(db, store_id, await _seller_offers(db, store_id), plids=data.plids, existing_since=None if data.create_only else SYNC_EXISTING_SINCE,
-                      create_only=data.create_only)
+                      create_only=data.create_only, buyable_only=data.buyable_only)
     applied = None
     if request.url.path.endswith('/apply'):
         if not data.token or data.token != plan['token']:
