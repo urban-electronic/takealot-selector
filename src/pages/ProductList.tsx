@@ -195,7 +195,7 @@ export default function ProductList() {
   // 商品就是普通产品行，用原来的搜索框和表格就能看到，没有第二套结果页。
   const [syncPlan, setSyncPlan] = useState<SellerSyncResult | null>(null);
   const [syncPlidInput, setSyncPlidInput] = useState('');
-  const [syncScope, setSyncScope] = useState<{ storeId: string; plids: string[]; input: string } | null>(null);
+  const [syncScope, setSyncScope] = useState<{ storeId: string; plids: string[]; input: string; buyableOnly: boolean } | null>(null);
   const syncLock = useRef(false);
   useEffect(() => {
     if (!syncPlan) return;
@@ -210,11 +210,11 @@ export default function ProductList() {
   /** 成功类提示单独一个状态：用 role="status" 播报，不会被读屏当成错误 */
   const [assistNotice, setAssistNotice] = useState('');
   const [wishlistBusy, setWishlistBusy] = useState(false);
-  const readSellerPlan = async (createOnly: boolean) => {
+  const readSellerPlan = async (createOnly: boolean, buyableOnly = false) => {
     if (syncLock.current) return;
     const input = syncPlidInput;
     const plids = [...new Set(input.trim().split(/[\s,，、]+/).filter(Boolean))];
-    if (createOnly && (!plids.length || plids.length > 200 || plids.some(id => !/^[0-9]+$/.test(id)))) {
+    if (createOnly && !buyableOnly && (!plids.length || plids.length > 200 || plids.some(id => !/^[0-9]+$/.test(id)))) {
       setAssistError('请输入 1–200 个数字 PLID，用逗号或空格分隔。');
       return;
     }
@@ -223,10 +223,11 @@ export default function ProductList() {
     setSyncScope(null);
     setAssistBusy(true); setAssistError(''); setAssistNotice('');
     try {
-      const plan = await previewSellerSync(createOnly ? plids : undefined, createOnly, storeId);
+      if (buyableOnly && !createOnly) return;
+      const plan = buyableOnly ? await previewSellerSync(undefined, true, storeId, true) : await previewSellerSync(createOnly ? plids : undefined, createOnly, storeId);
       if (getActiveStoreId() !== storeId) { setSyncPlan(null); return; }
       setSyncPlan(plan);
-      if (createOnly) setSyncScope({ storeId, plids, input });
+      if (createOnly) setSyncScope({ storeId, plids: buyableOnly ? [] : plids, input, buyableOnly });
     } catch (e) { setAssistError(e instanceof Error ? e.message : '读取失败，请重试'); }
     finally { syncLock.current = false; setAssistBusy(false); }
   };
@@ -241,7 +242,7 @@ export default function ProductList() {
     setSyncScope(null);
     setAssistBusy(true); setAssistError(''); setAssistNotice('');
     try {
-      const result = await applySellerSync(syncPlan.token, syncScope.plids, true, syncScope.storeId);
+      const result = syncScope.buyableOnly ? await applySellerSync(syncPlan.token, undefined, true, syncScope.storeId, true) : await applySellerSync(syncPlan.token, syncScope.plids, true, syncScope.storeId);
       if (getActiveStoreId() !== syncScope.storeId) { setSyncPlan(null); return; }
       const created = result.applied?.created;
       if (created === undefined) throw new Error('未收到同步结果，请刷新列表确认后重新预览。');
@@ -1765,10 +1766,12 @@ export default function ProductList() {
           <label htmlFor="seller-sync-plids">仅新增：商品 PLID（最多 200 个）</label>
           <input id="seller-sync-plids" className="form-input" value={syncPlidInput} disabled={assistBusy} onChange={e => setSyncPlidInput(e.target.value)} placeholder="用逗号或空格分隔" />
           <button className="btn btn-outline" disabled={assistBusy} onClick={() => void readSellerPlan(true)}>预览指定 PLID</button>
+          <button className="btn btn-outline" disabled={assistBusy} onClick={() => void readSellerPlan(true, true)}>预览在售商品（仅新增）</button>
           {assistError && <p role="alert">{assistError}</p>}
-          {syncScope && <p>店铺：{syncScope.storeId}；本次仅新增指定 PLID，已存在或身份冲突的商品会跳过。若指定商品未出现在预览中，请核对它是否属于本店卖家后台。</p>}
+          {syncScope && <p>店铺：{syncScope.storeId}；本次{syncScope.buyableOnly ? '仅新增在售商品' : '仅新增指定 PLID'}，已存在或身份冲突的商品会跳过。若指定商品未出现在预览中，请核对它是否属于本店卖家后台。</p>}
+          <p>卖家后台 {syncPlan.stats.source_offer_count ?? syncPlan.stats.seller_offer_count} 条报价；本次范围 {syncPlan.stats.seller_offer_count} 条报价，归并为 {syncPlan.stats.seller_group_count} 个商品。</p>
           <h3>拟更新 {syncPlan.stats.update_count} 个、新增 {syncPlan.stats.create_count} 个，跳过 {syncPlan.stats.skip_count} 个</h3>
-          <p>{syncScope ? '范围：只新增指定 PLID 中本地缺失的商品。' : '范围：仅2026年10月1日起在程序登记的已有产品，不新增商品。'}来源：本店卖家 API（可能来自最多 30 分钟的缓存）。只写卖家资料里确实有的字段：SKU、标题、图片、TSIN、尺寸重量、本店售价、链接。<strong>采购成本、库存、利润不会被写入</strong>，同步完仍需人工补。同步只改商品主档，不改展示方式——商品还是原来那张表里的行。</p>
+          <p>{syncScope ? (syncScope.buyableOnly ? '范围：只导入卖家接口标为可购买、本地缺失的商品与在售变体。' : '范围：只新增指定 PLID 中本地缺失的商品。') : '范围：仅2026年10月1日起在程序登记的已有产品，不新增商品。'}来源：本店卖家 API（可能来自最多 30 分钟的缓存）。只写卖家资料里确实有的字段：SKU、标题、图片、TSIN、尺寸重量、本店售价、链接。<strong>采购成本、库存、利润不会被写入</strong>，同步完仍需人工补。同步只改商品主档，不改展示方式——商品还是原来那张表里的行。</p>
           {syncPlan.stats.rename_count > 0 && <p>{syncPlan.stats.rename_count} 个 SKU 会按卖家后台更正；旧值留档，库存流水与发运记录一并迁移。多规格对不上的一律跳过，不猜。</p>}
           <div className="seller-assist-table-scroll" role="region" aria-label="同步明细" tabIndex={0}><table style={{ width: '100%' }}><thead><tr><th>商品</th><th>将写入</th><th>说明</th></tr></thead><tbody>
             {syncPlan.updates.map(item => <tr key={`u-${item.plid}`}>

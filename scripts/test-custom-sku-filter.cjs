@@ -45,7 +45,7 @@ const checks = [
   // 用户要的是「跟搜索框里搜出来的一样」：同步只改数据，展示仍用原来那张表。
   // 所以这里守两件事——同步这条链是通的，以及那个单独的结果卡片/TSIN 输入框
   // 没有又长回来。
-  [page, /const plan = await previewSellerSync\(createOnly \? plids : undefined, createOnly, storeId\)/, '要有「同步卖家后台」的预览入口'],
+  [page, /await previewSellerSync\(createOnly \? plids : undefined, createOnly, storeId\)/, '要有「同步卖家后台」的预览入口'],
   [page, /await applySellerSync\(syncPlan\.token, syncScope\.plids, true, syncScope\.storeId\)/, '确认同步必须带预览 token，防止过期计划被写库'],
   [page, /syncPlan\.stats\.create_count/, '预览要摆出「将新增多少个」'],
   [page, /syncPlan\.stats\.skip_count/, '预览要摆出「跳过了多少个」'],
@@ -56,7 +56,7 @@ const checks = [
   [backend, /@router\.post\('\/seller-sync\/apply'\)/, '后端要有同步写入接口'],
   [backend, /data\.token != plan\['token'\]/, 'apply 要校验 token，预览之后本地变了必须重来'],
   [syncService, /def build_plan\(db, store_id: str, offers: List\[Dict\[str, Any\]\],/, '计划要由卖家资料和本地主档现算'],
-  [backend, /build_plan\(db, store_id, await _seller_offers\(db, store_id\), plids=data\.plids, existing_since=None if data\.create_only else SYNC_EXISTING_SINCE,\s*create_only=data\.create_only\)/, '「只同步点名的 PLID」要真的传进计划，否则收窄会静默变成整库写入'],
+  [backend, /build_plan\(db, store_id, await _seller_offers\(db, store_id\), plids=data\.plids, existing_since=None if data\.create_only else SYNC_EXISTING_SINCE,\s*create_only=data\.create_only, buyable_only=data\.buyable_only\)/, '「只同步点名的 PLID」要真的传进计划，否则收窄会静默变成整库写入'],
   [syncService, /if _ambiguous\(plid, rows, indexes\):/, '命中多条本地记录时不能动'],
   [syncService, /if not payload\['product_name'\]:/, '没标题的卖家行不新建'],
   // 抓取走公开商品页，SKU 是卖家后台私有字段，公开页不返回。创建页必须把这件事
@@ -91,7 +91,7 @@ const mutants = [
   ['Rust 搜索', rust, /OR sku LIKE \?/, (s) => s.replace(' OR sku LIKE ?', '')],
   ['后端过滤', backend, /if custom_sku:\r?\n\s*products = \[product for product in products if is_custom_sku\(product\.sku\)\]/, (s) => s.replace(/if custom_sku:\r?\n\s*products = \[product for product in products if is_custom_sku\(product\.sku\)\]\r?\n/, '')],
   ['后端搜索', backend, /\| \(Product\.sku\.ilike\(like\)\)/, (s) => s.replace('            | (Product.sku.ilike(like))\n', '')],
-  ['同步入口', page, /const plan = await previewSellerSync\(createOnly \? plids : undefined, createOnly, storeId\)/, (s) => s.replace('const plan = await previewSellerSync(createOnly ? plids : undefined, createOnly, storeId);', 'const plan = null;')],
+  ['同步入口', page, /await previewSellerSync\(createOnly \? plids : undefined, createOnly, storeId\)/, (s) => s.replace('await previewSellerSync(createOnly ? plids : undefined, createOnly, storeId)', 'null')],
   ['token 校验', backend, /data\.token != plan\['token'\]/, (s) => s.replace("if not data.token or data.token != plan['token']:", 'if False:')],
   ['身份撞车保护', syncService, /if _ambiguous\(plid, rows, indexes\):/, (s) => s.replace('        if _ambiguous(plid, rows, indexes):', '        if False:')],
   ['收窄范围透传', backend, /plids=data\.plids/, (s) => s.replace(', plids=data.plids,', ',')],
