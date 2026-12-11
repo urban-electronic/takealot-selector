@@ -186,7 +186,7 @@ def _create_payload(plid: str, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 def build_plan(db, store_id: str, offers: List[Dict[str, Any]],
                plids: Optional[List[str]] = None, existing_since: Optional[datetime] = None,
-               *, create_only: bool = False, buyable_only: bool = False) -> Dict[str, Any]:
+               *, create_only: bool = False, buyable_only: bool = False, enabled_only: bool = False) -> Dict[str, Any]:
     """算出「要更正什么、要新增什么、哪些跳过」，不写库。
 
     `plids` 用来收窄范围。整库同步会一次新增一百多个商品，而用户常常只关心其中
@@ -205,10 +205,11 @@ def build_plan(db, store_id: str, offers: List[Dict[str, Any]],
                 if value:
                     seller_identities.setdefault((field, value), set()).add(plid)
     source_count = len(offers)
-    if buyable_only:
+    if buyable_only or enabled_only:
         if not create_only or wanted:
             raise ValueError('buyable_only requires create_only without specified PLIDs')
-        offers = [row for row in offers if row.get('status') == 'buyable']
+        statuses = {'buyable', 'not_buyable'} if enabled_only else {'buyable'}
+        offers = [row for row in offers if row.get('status') in statuses]
         wanted = {str(row.get('productline_id') or '').strip() for row in offers} - {''}
     if wanted:
         # 没有 PLID 的孤儿行本来也不参与同步，收窄时一并排除，不要混进跳过数。
@@ -258,6 +259,8 @@ def build_plan(db, store_id: str, offers: List[Dict[str, Any]],
                 skipped.append({'plid': plid, 'skus': skus,
                                 'reason': '卖家资料里这条没有标题，先不新建，等资料补齐再同步'})
                 continue
+            if enabled_only:
+                payload['link_status'] = '已上架'
             creates.append(payload)
             continue
         if create_only:
@@ -316,6 +319,7 @@ def build_plan(db, store_id: str, offers: List[Dict[str, Any]],
         'store_id': store_id,
         'create_only': create_only,
         'buyable_only': buyable_only,
+        'enabled_only': enabled_only,
         'stats': stats,
         'updates': updates,
         'creates': creates,
@@ -338,6 +342,7 @@ def _token(plan: Dict[str, Any]) -> str:
         plan['store_id'],
         plan['create_only'],
         plan['buyable_only'],
+        plan['enabled_only'],
         plan['stats'],
         # 范围也进签名：只同步 A 的预览不能拿去执行「整库」或「A+B」，否则用户以为
         # 只动了那几条，实际多写了一百多条。
