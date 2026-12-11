@@ -901,12 +901,16 @@ export interface SellerSyncResult {
 }
 // plids 是可选的收窄口径：整库同步会一次新增一百多条商品，排查某几个 SKU 时
 // 只同步关心的那几条，写进去的范围才和界面上看到的一致。
-const sellerSyncBody = (plids?: string[], token?: string) => JSON.stringify(
-  plids && plids.length ? (token ? { token, plids } : { plids }) : (token ? { token } : {}),
-);
+const sellerSyncBody = (plids?: string[], token?: string, createOnly = false) => JSON.stringify({
+  ...(token ? { token } : {}),
+  ...(plids?.length || createOnly ? { plids } : {}),
+  ...(createOnly ? { create_only: true } : {}),
+});
 
-export const previewSellerSync = (plids?: string[]) => request<SellerSyncResult>('/api/products/seller-sync/preview', { method: 'POST', body: sellerSyncBody(plids) });
-export const applySellerSync = (token: string, plids?: string[]) => request<SellerSyncResult>('/api/products/seller-sync/apply', { method: 'POST', body: sellerSyncBody(plids, token) });
+export const previewSellerSync = (plids?: string[], createOnly = false, storeId = getActiveStoreId()) =>
+  request<SellerSyncResult>('/api/products/seller-sync/preview', { method: 'POST', headers: { 'X-Store-ID': storeId }, body: sellerSyncBody(plids, undefined, createOnly) });
+export const applySellerSync = (token: string, plids?: string[], createOnly = false, storeId = getActiveStoreId()) =>
+  request<SellerSyncResult>('/api/products/seller-sync/apply', { method: 'POST', headers: { 'X-Store-ID': storeId }, body: sellerSyncBody(plids, token, createOnly) });
 
 export const getAutomaticPricing = (): Promise<any> => request('/api/automatic-pricing');
 export const configureAutomaticPricing = (product: string, offer: string, rule: unknown): Promise<any> => request(`/api/automatic-pricing/${product}/${offer}`, { method: 'PUT', body: JSON.stringify(rule) });

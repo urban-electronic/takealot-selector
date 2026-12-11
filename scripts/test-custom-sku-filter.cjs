@@ -45,8 +45,8 @@ const checks = [
   // 用户要的是「跟搜索框里搜出来的一样」：同步只改数据，展示仍用原来那张表。
   // 所以这里守两件事——同步这条链是通的，以及那个单独的结果卡片/TSIN 输入框
   // 没有又长回来。
-  [page, /setSyncPlan\(await previewSellerSync\(\)\)/, '要有「同步卖家后台」的预览入口'],
-  [page, /await applySellerSync\(syncPlan\.token\)/, '确认同步必须带预览 token，防止过期计划被写库'],
+  [page, /const plan = await previewSellerSync\(createOnly \? plids : undefined, createOnly, storeId\)/, '要有「同步卖家后台」的预览入口'],
+  [page, /await applySellerSync\(syncPlan\.token, syncScope\.plids, true, syncScope\.storeId\)/, '确认同步必须带预览 token，防止过期计划被写库'],
   [page, /syncPlan\.stats\.create_count/, '预览要摆出「将新增多少个」'],
   [page, /syncPlan\.stats\.skip_count/, '预览要摆出「跳过了多少个」'],
   [page, /syncPlan\.skipped\.map/, '跳过项要连原因一起列出来，不能只给个数字'],
@@ -91,7 +91,7 @@ const mutants = [
   ['Rust 搜索', rust, /OR sku LIKE \?/, (s) => s.replace(' OR sku LIKE ?', '')],
   ['后端过滤', backend, /if custom_sku:\r?\n\s*products = \[product for product in products if is_custom_sku\(product\.sku\)\]/, (s) => s.replace(/if custom_sku:\r?\n\s*products = \[product for product in products if is_custom_sku\(product\.sku\)\]\r?\n/, '')],
   ['后端搜索', backend, /\| \(Product\.sku\.ilike\(like\)\)/, (s) => s.replace('            | (Product.sku.ilike(like))\n', '')],
-  ['同步入口', page, /setSyncPlan\(await previewSellerSync\(\)\)/, (s) => s.replace('setSyncPlan(await previewSellerSync());', 'setSyncPlan(null);')],
+  ['同步入口', page, /const plan = await previewSellerSync\(createOnly \? plids : undefined, createOnly, storeId\)/, (s) => s.replace('const plan = await previewSellerSync(createOnly ? plids : undefined, createOnly, storeId);', 'const plan = null;')],
   ['token 校验', backend, /data\.token != plan\['token'\]/, (s) => s.replace("if not data.token or data.token != plan['token']:", 'if False:')],
   ['身份撞车保护', syncService, /if _ambiguous\(plid, rows, indexes\):/, (s) => s.replace('        if _ambiguous(plid, rows, indexes):', '        if False:')],
   ['收窄范围透传', backend, /plids=data\.plids/, (s) => s.replace(', plids=data.plids,', ',')],
