@@ -901,16 +901,17 @@ export interface SellerSyncResult {
 }
 // plids 是可选的收窄口径：整库同步会一次新增一百多条商品，排查某几个 SKU 时
 // 只同步关心的那几条，写进去的范围才和界面上看到的一致。
-const sellerSyncBody = (plids?: string[], token?: string, createOnly = false, buyableOnly = false) => JSON.stringify({
+const sellerSyncBody = (plids?: string[], token?: string, createOnly = false, buyableOnly: boolean | 'enabled' = false) => JSON.stringify({
   ...(token ? { token } : {}),
   ...(plids?.length || createOnly ? { plids } : {}),
   ...(createOnly ? { create_only: true } : {}),
-  ...(buyableOnly ? { buyable_only: true } : {}),
+  ...(buyableOnly === true ? { buyable_only: true } : {}),
+  ...(buyableOnly === 'enabled' ? { enabled_only: true } : {}),
 });
 
-export const previewSellerSync = (plids?: string[], createOnly = false, storeId = getActiveStoreId(), buyableOnly = false) =>
+export const previewSellerSync = (plids?: string[], createOnly = false, storeId = getActiveStoreId(), buyableOnly: boolean | 'enabled' = false) =>
   request<SellerSyncResult>('/api/products/seller-sync/preview', { method: 'POST', headers: { 'X-Store-ID': storeId }, body: sellerSyncBody(plids, undefined, createOnly, buyableOnly) });
-export const applySellerSync = (token: string, plids?: string[], createOnly = false, storeId = getActiveStoreId(), buyableOnly = false) =>
+export const applySellerSync = (token: string, plids?: string[], createOnly = false, storeId = getActiveStoreId(), buyableOnly: boolean | 'enabled' = false) =>
   request<SellerSyncResult>('/api/products/seller-sync/apply', { method: 'POST', headers: { 'X-Store-ID': storeId }, body: sellerSyncBody(plids, token, createOnly, buyableOnly) });
 
 export const getAutomaticPricing = (): Promise<any> => request('/api/automatic-pricing');
