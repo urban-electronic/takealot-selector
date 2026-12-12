@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApi, useDataSource } from '../DataSourceContext';
 import { openUrl } from '../api';
-import { getStoreStorageKey, readStoreStorage, getActiveStoreId, getStores, previewSellerSync, applySellerSync, getFxRates, getMarketPriceStatus, saveMarketPrices, syncMarketPrices, type MarketPriceStatus, type SellerSyncResult } from '../remoteApi';
+import { getStoreStorageKey, readStoreStorage, getActiveStoreId, getStores, sellerImages, previewSellerSync, applySellerSync, getFxRates, getMarketPriceStatus, saveMarketPrices, syncMarketPrices, type MarketPriceStatus, type SellerSyncResult } from '../remoteApi';
 import type { Product, ProcurementRecord } from '../types';
 import { formatPrice, formatPercent, SELECTION_STATUS_MAP, SHIPPING_METHODS, LINK_STATUS_OPTIONS, LINK_STATUS_MAP } from '../types';
 import { ProductImage } from '../utils/imageFallback';
@@ -253,6 +253,25 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
     finally { syncLock.current = false; setAssistBusy(false); }
   };
   const navigate = useNavigate();
+  const storeForImages = getActiveStoreId();
+  const [pictures, setPictures] = useState<Record<string, Record<string, string>>>({});
+  useEffect(() => {
+    let active = true;
+    setPictures({});
+    if (typeof sellerImages === 'function') {
+      sellerImages(storeForImages).then(rows => {
+        if (active && storeForImages === getActiveStoreId()) setPictures(rows);
+      }).catch(() => { /* Keep local pictures when seller data is unavailable. */ });
+    }
+    return () => { active = false; };
+  }, [storeForImages]);
+  const picture = (p: Product, sku?: string) => {
+    const images = pictures[p.id];
+    const primary = skuVariants(p.sku || '')[0];
+    const exact = images?.[sku || primary];
+    if (sku && sku !== primary) return typeof exact === 'string' ? exact : '';
+    return p.product_image_url || p.product_image_path || (typeof exact === 'string' ? exact : '');
+  };
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -1327,9 +1346,9 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
       case 'product_no':
         return p.product_no;
       case 'image':
-        return p.product_image_url ? (
+        return picture(p) ? (
           <ProductImage
-            src={api.getImageUrl(p.product_image_url, 160)}
+            src={api.getImageUrl(picture(p), 160)}
             referrerPolicy="no-referrer"
             style={{ width: 68, height: 68, objectFit: 'cover', borderRadius: 4 }}
           />
@@ -2146,9 +2165,9 @@ export default function ProductList({ operationsOnly = false }: { operationsOnly
                                     return ids;
                                   });
                                 }} />
-                                <span className="branch-image" title={p.product_image_url || p.product_image_path || '无图片URL'}>
-                                  {p.product_image_url || p.product_image_path ? (
-                                    <ProductImage src={api.getImageUrl(p.product_image_url || p.product_image_path || '', 160)} referrerPolicy="no-referrer" />
+                                <span className="branch-image" title={picture(p, sku) || '无图片URL'}>
+                                  {picture(p, sku) ? (
+                                    <ProductImage src={api.getImageUrl(picture(p, sku) || '', 160)} referrerPolicy="no-referrer" />
                                   ) : (
                                     <i>待补图</i>
                                   )}
