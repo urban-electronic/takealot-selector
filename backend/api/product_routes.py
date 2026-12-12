@@ -675,6 +675,27 @@ async def _seller_offers(db: Session, store_id: str) -> List[Dict[str, Any]]:
         raise HTTPException(503, f'卖家资料暂时无法读取（{_read_reason(error)}），请稍后重试')
 
 
+@router.get('/seller-images')
+async def seller_images(db: Session = Depends(get_db), store_id: str = Depends(get_store_id)):
+    from services.seller_catalog_sync import _seller_image
+    groups = {}
+    for row in await _seller_offers(db, store_id):
+        key = (str(row.get('productline_id') or '').strip(), str(row.get('sku') or '').strip())
+        if all(key):
+            groups.setdefault(key, []).append(row)
+    result = {}
+    for p in db.query(Product).filter(Product.store_id == store_id, Product.is_archived == False):
+        plid = _plid_of(p.takealot_url) or (p.plid or '').strip()
+        images = {}
+        for sku in sku_tokens(p.sku):
+            url = _seller_image(groups.get((plid, sku), []))
+            if url:
+                images[sku] = url
+        if images:
+            result[p.id] = images
+    return result
+
+
 @router.post('/seller-sync/preview')
 @router.post('/seller-sync/apply')
 async def seller_sync(data: SellerSyncRequest, request: Request, db: Session = Depends(get_db), store_id: str = Depends(get_store_id)):

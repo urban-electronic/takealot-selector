@@ -908,6 +908,9 @@ const sellerSyncBody = (plids?: string[], token?: string, createOnly = false, bu
   ...(buyableOnly ? { buyable_only: true } : {}),
 });
 
+export const sellerImages = (storeId: string) =>
+  request<Record<string, Record<string, string>>>('/api/products/seller-images', { headers: { 'X-Store-ID': storeId } });
+
 export const previewSellerSync = (plids?: string[], createOnly = false, storeId = getActiveStoreId(), buyableOnly = false) =>
   request<SellerSyncResult>('/api/products/seller-sync/preview', { method: 'POST', headers: { 'X-Store-ID': storeId }, body: sellerSyncBody(plids, undefined, createOnly, buyableOnly) });
 export const applySellerSync = (token: string, plids?: string[], createOnly = false, storeId = getActiveStoreId(), buyableOnly = false) =>

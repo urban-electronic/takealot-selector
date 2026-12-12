@@ -16,8 +16,8 @@ const proxy = read('backend/api/image_proxy.py');
 const requirements = read('backend/requirements.txt');
 
 const checks = [
-  [page, /getImageUrl\(p\.product_image_url,\s*160\)/, '列表图片列必须请求 160px 缩略图'],
-  [page, /getImageUrl\(p\.product_image_url \|\| p\.product_image_path \|\| '',\s*160\)/, '变体小图同样要缩略图'],
+  [page, /getImageUrl\(picture\(p\),\s*160\)/, '列表图片列必须请求 160px 缩略图'],
+  [page, /getImageUrl\(picture\(p, sku\) \|\| '',\s*160\)/, '变体小图同样要缩略图'],
   [remote, /export const getImageUrl = \(url: string, width\?: number\)/, '远程 getImageUrl 要接受宽度'],
   [remote, /&w=\$\{Math\.round\(width\)\}/, '宽度要真的拼进代理 URL'],
   [local, /export const getImageUrl = \(url: string, _width\?: number\)/, '本地版签名要与远程一致，调用点才不用分支'],
@@ -33,8 +33,8 @@ for (const [source, pattern, why] of checks) {
 
 // 突变自测：删掉关键行后，守卫必须变红——否则它只是装饰。
 const mutants = [
-  ['列表图宽度', page, /getImageUrl\(p\.product_image_url,\s*160\)/,
-    (s) => s.replace('getImageUrl(p.product_image_url, 160)', 'getImageUrl(p.product_image_url)')],
+  ['列表图宽度', page, /getImageUrl\(picture\(p\),\s*160\)/,
+    (s) => s.replace('getImageUrl(picture(p), 160)', 'getImageUrl(picture(p))')],
   ['代理 URL 参数', remote, /&w=\$\{Math\.round\(width\)\}/,
     (s) => s.replace('&w=${Math.round(width)}', '')],
   ['缩放实现', proxy, /def _resize_image\(/,
