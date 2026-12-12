@@ -67,7 +67,7 @@ DATA = {
     '/api/selection/diag/catalogue': dict(ok=False,tried=[],winner=None,
         reason='尚未接入已确认的目录接口，已停用端点及鉴权组合探测',saved=False),
     '/api/stores':[STORE], '/api/inventory/stores-overview':[],
-    '/api/products':[PRODUCT], '/api/products/'+PRODUCT['id']:PRODUCT,
+    '/api/products/seller-images':{}, '/api/products':[PRODUCT], '/api/products/'+PRODUCT['id']:PRODUCT,
     # 详情页底部的「同类商品 / 配套周边」。漏声明时这个请求 404、整块静默降级成
     # 一句错误提示，四个审计照样报「0 处问题」——等于新加的这块版式从没被量过。
     # 这里给两条同类 + 两条配套（含一条长标题、一条无图），把卡片撑开到换行。
