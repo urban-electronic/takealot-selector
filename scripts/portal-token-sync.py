@@ -17,7 +17,8 @@ sellers.takealot.com，浏览器每次续期都会把新令牌写回 localStorag
 ----------------
 令牌来自**这台机器的浏览器登录态**，而线上后端（Railway）在容器里，看不到
 本机 Chrome 的数据目录。所以同步动作必须发生在 Mac 这一侧：由 launchd 每
-30 分钟跑一次本脚本（见 scripts/install-portal-token-sync.sh）。
+30 分钟跑一次本脚本（macOS 见 scripts/install-portal-token-sync.sh，
+Windows 见 scripts/install-portal-token-sync.ps1）。
 
 什么时候仍然需要人动手
 ----------------------
@@ -192,6 +193,18 @@ def chrome_dirs(explicit: Optional[str]) -> List[Path]:
     if explicit:
         return [Path(explicit).expanduser()]
     home = Path.home()
+    if platform.system() == "Windows":
+        # Windows 下浏览器数据在 %LOCALAPPDATA% 而不是 ~/Library/Application Support。
+        # 之前只列了 macOS 路径，Windows 上永远找不到目录、令牌过期就没人续。
+        local = Path(os.environ.get("LOCALAPPDATA") or (home / "AppData" / "Local"))
+        candidates = [
+            local / "Google/Chrome/User Data",
+            local / "Google/Chrome Beta/User Data",
+            local / "Microsoft/Edge/User Data",
+            local / "Chromium/User Data",
+            local / "BraveSoftware/Brave-Browser/User Data",
+        ]
+        return [c for c in candidates if c.is_dir()]
     candidates = [
         home / "Library/Application Support/Google/Chrome",
         home / "Library/Application Support/Google/Chrome Beta",
@@ -303,16 +316,26 @@ def refresh_via_browser(dirs: List[Path], stale_before: int, timeout: float = 60
 
     代价是会弹出一个标签页，所以默认不启用，要 --open-browser 或配置里打开。
     """
-    if platform.system() != "Darwin":
+    if platform.system() == "Windows":
+        url = f"https://{PORTAL_ORIGIN}/"
+        try:
+            # 用默认浏览器打开一次门户页；登录态在浏览器里是热的，页面自己会续期。
+            os.startfile(url)  # type: ignore[attr-defined]
+        except Exception as error:
+            log(f"打开浏览器失败：{error}")
+            return None
+        log("已让浏览器打开卖家门户续期，等待 localStorage 更新…")
+    elif platform.system() == "Darwin":
+        url = f"https://{PORTAL_ORIGIN}/"
+        try:
+            # -g：在后台打开，不把 Chrome 抢到前台，免得定时任务在你干活时切走焦点。
+            subprocess.run(["open", "-g", "-a", "Google Chrome", url], check=False, timeout=20)
+        except Exception as error:
+            log(f"打开浏览器失败：{error}")
+            return None
+        log("已让 Chrome 打开卖家门户续期，等待 localStorage 更新…")
+    else:
         return None
-    url = f"https://{PORTAL_ORIGIN}/"
-    try:
-        # -g：在后台打开，不把 Chrome 抢到前台，免得定时任务在你干活时切走焦点。
-        subprocess.run(["open", "-g", "-a", "Google Chrome", url], check=False, timeout=20)
-    except Exception as error:
-        log(f"打开浏览器失败：{error}")
-        return None
-    log("已让 Chrome 打开卖家门户续期，等待 localStorage 更新…")
 
     deadline = time.time() + timeout
     while time.time() < deadline:
