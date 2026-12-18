@@ -101,8 +101,9 @@ powershell -ExecutionPolicy Bypass -File scripts/install-portal-token-sync.ps1 -
 ```
 
 - 装一个定时任务（macOS launchd `com.zenty.portal-token-sync` / Windows 计划任务 `ZentyPortalTokenSync`），
-  每 30 分钟从本机 Chrome / Edge 的 Local Storage 里读出最新令牌，判过 exp 后 `PUT /api/selection/portal/token` 推到后端；
-- 令牌剩余不足 1 小时时自动打开一次卖家门户页，让浏览器自己续期，脚本再把新令牌搬回来。
+  每天跑一次，从本机 Chrome / Edge 的 Local Storage 里读出最新令牌，判过 exp 后 `PUT /api/selection/portal/token` 推到后端；
+- 加 `--open-browser` / `-OpenBrowser` 时，令牌剩余不足 1 小时会自动打开一次卖家门户页，让浏览器自己续期，
+  脚本再把新令牌搬回来。脚本按天去重，一天最多弹一次标签页。
   这一步不模拟登录、不碰账号密码，只用机器上已有的登录会话；
 - 后端 API Key 只需在安装时填一次，存在 `~/.zenty/portal-token-sync.json`（权限 600）；
 - 手动排查：`python scripts/portal-token-sync.py --dry-run`；卸载：`-Uninstall`（Windows）或 `bash scripts/install-portal-token-sync.sh --uninstall`（macOS）。
