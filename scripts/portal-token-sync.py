@@ -17,7 +17,8 @@ sellers.takealot.com，浏览器每次续期都会把新令牌写回 localStorag
 ----------------
 令牌来自**这台机器的浏览器登录态**，而线上后端（Railway）在容器里，看不到
 本机 Chrome 的数据目录。所以同步动作必须发生在 Mac 这一侧：由 launchd 每
-30 分钟跑一次本脚本（见 scripts/install-portal-token-sync.sh）。
+30 分钟跑一次本脚本（macOS 见 scripts/install-portal-token-sync.sh，
+Windows 见 scripts/install-portal-token-sync.ps1）。
 
 什么时候仍然需要人动手
 ----------------------
@@ -55,6 +56,8 @@ from typing import Dict, Iterable, List, Optional, Tuple
 DEFAULT_API_BASE = "https://takealot-selector-production.up.railway.app"
 PORTAL_ORIGIN = "sellers.takealot.com"
 CONFIG_PATH = Path.home() / ".zenty" / "portal-token-sync.json"
+# 记录「今天有没有已经弹过浏览器」，保证自动续期一天最多一次。
+STATE_PATH = Path.home() / ".zenty" / "portal-token-sync.state.json"
 
 # 实测 Chrome 的 LocalStorage 用 LevelDB 存：key 是
 #   `_https://sellers.takealot.com\x00\x01usr_st_auth`
@@ -192,6 +195,18 @@ def chrome_dirs(explicit: Optional[str]) -> List[Path]:
     if explicit:
         return [Path(explicit).expanduser()]
     home = Path.home()
+    if platform.system() == "Windows":
+        # Windows 下浏览器数据在 %LOCALAPPDATA% 而不是 ~/Library/Application Support。
+        # 之前只列了 macOS 路径，Windows 上永远找不到目录、令牌过期就没人续。
+        local = Path(os.environ.get("LOCALAPPDATA") or (home / "AppData" / "Local"))
+        candidates = [
+            local / "Google/Chrome/User Data",
+            local / "Google/Chrome Beta/User Data",
+            local / "Microsoft/Edge/User Data",
+            local / "Chromium/User Data",
+            local / "BraveSoftware/Brave-Browser/User Data",
+        ]
+        return [c for c in candidates if c.is_dir()]
     candidates = [
         home / "Library/Application Support/Google/Chrome",
         home / "Library/Application Support/Google/Chrome Beta",
@@ -233,6 +248,21 @@ def save_config(config: Dict[str, str]) -> None:
     CONFIG_PATH.write_text(json.dumps(config, indent=2), "utf-8")
     # 里面有 API Key，只给本人读写。
     os.chmod(CONFIG_PATH, 0o600)
+
+
+def load_state() -> Dict[str, str]:
+    try:
+        return json.loads(STATE_PATH.read_text("utf-8"))
+    except Exception:
+        return {}
+
+
+def save_state(state: Dict[str, str]) -> None:
+    try:
+        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        STATE_PATH.write_text(json.dumps(state, indent=2), "utf-8")
+    except Exception as error:
+        log(f"写状态文件失败：{error}")
 
 
 def resolve_api_key(cli_key: Optional[str], config: Dict[str, str]) -> str:
@@ -301,18 +331,29 @@ def refresh_via_browser(dirs: List[Path], stale_before: int, timeout: float = 60
     打开页面就等于完成续期——这一步不模拟登录、不填任何凭据，只是把用户本来会
     手动做的事交给定时任务触发。
 
-    代价是会弹出一个标签页，所以默认不启用，要 --open-browser 或配置里打开。
+    代价是会弹出一个标签页，所以默认不启用，要 --open-browser 或配置里打开；
+    而且 main() 里按天做了去重，一天最多弹一次，不会每半小时反复弹。
     """
-    if platform.system() != "Darwin":
+    if platform.system() == "Windows":
+        url = f"https://{PORTAL_ORIGIN}/"
+        try:
+            # 用默认浏览器打开一次门户页；登录态在浏览器里是热的，页面自己会续期。
+            os.startfile(url)  # type: ignore[attr-defined]
+        except Exception as error:
+            log(f"打开浏览器失败：{error}")
+            return None
+        log("已让浏览器打开卖家门户续期，等待 localStorage 更新…")
+    elif platform.system() == "Darwin":
+        url = f"https://{PORTAL_ORIGIN}/"
+        try:
+            # -g：在后台打开，不把 Chrome 抢到前台，免得定时任务在你干活时切走焦点。
+            subprocess.run(["open", "-g", "-a", "Google Chrome", url], check=False, timeout=20)
+        except Exception as error:
+            log(f"打开浏览器失败：{error}")
+            return None
+        log("已让 Chrome 打开卖家门户续期，等待 localStorage 更新…")
+    else:
         return None
-    url = f"https://{PORTAL_ORIGIN}/"
-    try:
-        # -g：在后台打开，不把 Chrome 抢到前台，免得定时任务在你干活时切走焦点。
-        subprocess.run(["open", "-g", "-a", "Google Chrome", url], check=False, timeout=20)
-    except Exception as error:
-        log(f"打开浏览器失败：{error}")
-        return None
-    log("已让 Chrome 打开卖家门户续期，等待 localStorage 更新…")
 
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -373,7 +414,7 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="只读本机令牌并打印决策，不请求、不写入")
     parser.add_argument("--notify", action="store_true", help="需要人工介入时弹 macOS 通知")
     parser.add_argument("--open-browser", action="store_true",
-                        help="令牌快过期时让 Chrome 打开卖家门户自动续期（会弹出标签页）")
+                        help="令牌快过期时让 Chrome 打开卖家门户自动续期（一天最多弹一次）")
     parser.add_argument("--force", action="store_true", help="即使线上令牌不旧也重新写入")
     args = parser.parse_args()
 
@@ -405,11 +446,20 @@ def main() -> int:
     auto_open = args.open_browser or bool(config.get("auto_open_browser"))
 
     if stale and auto_open and not args.dry_run:
-        refreshed = refresh_via_browser(dirs, exp or 0)
-        if refreshed:
-            token, exp = refreshed, token_exp(refreshed)
-            source = None
-            stale = False
+        # 一天最多弹一次浏览器：令牌 24 小时有效，每天续一次就够；
+        # 定时任务每 30 分钟跑一次，不设闸门的话过期前那 1 小时会反复弹标签页。
+        today = time.strftime("%Y-%m-%d")
+        state = load_state()
+        if state.get("last_browser_open") == today:
+            log("今天已经让浏览器续期过一次，本次不再弹窗。")
+        else:
+            state["last_browser_open"] = today
+            save_state(state)
+            refreshed = refresh_via_browser(dirs, exp or 0)
+            if refreshed:
+                token, exp = refreshed, token_exp(refreshed)
+                source = None
+                stale = False
 
     if not token:
         log("本机浏览器里没有 sellers.takealot.com 的 usr_st_auth —— 需要在这台机器上登录一次卖家门户")
