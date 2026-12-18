@@ -97,7 +97,7 @@ bash scripts/install-portal-token-sync.sh --open-browser
 Windows（PowerShell）：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/install-portal-token-sync.ps1
+powershell -ExecutionPolicy Bypass -File scripts/install-portal-token-sync.ps1 -OpenBrowser
 ```
 
 - 装一个定时任务（macOS launchd `com.zenty.portal-token-sync` / Windows 计划任务 `ZentyPortalTokenSync`），

@@ -3,10 +3,12 @@
 #
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File scripts/install-portal-token-sync.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts/install-portal-token-sync.ps1 -OpenBrowser
 #   powershell -ExecutionPolicy Bypass -File scripts/install-portal-token-sync.ps1 -ApiKey <key>
 #   powershell -ExecutionPolicy Bypass -File scripts/install-portal-token-sync.ps1 -Uninstall
 param(
     [switch]$Uninstall,
+    [switch]$OpenBrowser,
     [string]$Python = "",
     [string]$ApiKey = ""
 )
@@ -41,6 +43,20 @@ $Config = Join-Path $ConfigDir "portal-token-sync.json"
 if (-not (Test-Path $Config)) {
     if (-not $ApiKey) { $ApiKey = Read-Host "API Key (leave empty to skip)" }
     if ($ApiKey) { & $Python $SyncScript --save-key $ApiKey }
+}
+
+if ($OpenBrowser) {
+    $cfg = @{}
+    if (Test-Path $Config) {
+        $raw = Get-Content $Config -Raw
+        if ($raw.Trim()) {
+            $obj = $raw | ConvertFrom-Json
+            foreach ($p in $obj.PSObject.Properties) { $cfg[$p.Name] = $p.Value }
+        }
+    }
+    $cfg["auto_open_browser"] = $true
+    $cfg | ConvertTo-Json -Depth 5 | Set-Content -Path $Config -Encoding utf8
+    Write-Host "Enabled auto browser refresh (auto_open_browser = true)"
 }
 
 # Copy the sync script next to the config so the task does not depend on the
