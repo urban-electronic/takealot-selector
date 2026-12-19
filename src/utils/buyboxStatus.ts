@@ -23,11 +23,11 @@ export type Freshness = 'fresh' | 'aging' | 'stale' | 'none' | 'invalid';
 /**
  * 云端采集的最小间隔（分钟），与后端 `services/buybox_monitor.MIN_INTERVAL_MINUTES` 一致。
  *
- * 后端按这个下限排期，但库里历史行存的仍是用户当初选的 5 分钟。界面若照旧按 5 分钟
- * 算新鲜度（2 倍=10 分钟算「变旧」、6 倍=30 分钟算「过期」），一条每 30 分钟才采一轮的
+ * 后端按这个下限排期，但库里历史行存的仍是用户当初选的旧值。界面若照旧按旧间隔
+ * 算新鲜度（2 倍算「变旧」、6 倍算「过期」），一条每 120 分钟才采一轮的
  * 正常记录会被持续报成红字，用户会以为采集坏了。所以展示和判定都夹到生效下限。
  */
-export const MIN_INTERVAL_MINUTES = 30;
+export const MIN_INTERVAL_MINUTES = 120;
 
 /** 生效间隔（分钟）：用户配置与最小间隔取较大者。 */
 export function effectiveIntervalMinutes(value: unknown): number {
@@ -140,7 +140,7 @@ export const ERROR_COPY: Record<string, ErrorCopy> = {
   },
   rate_limited: {
     title: '被网站限流',
-    why: '请求太频繁被网站临时拒绝（HTTP 429），系统已自动把这一行放慢到至少 30 分钟一轮。',
+    why: '请求太频繁被网站临时拒绝（HTTP 429），系统已自动把这一行放慢到至少 120 分钟一轮。',
     action: '等它自己恢复，期间不要反复点「立即采集」。',
   },
   http_forbidden: {
@@ -570,10 +570,10 @@ const THROTTLED = new Set(['site_challenge', 'rate_limited', 'http_forbidden']);
 /**
  * 被挡住时建议把间隔拉到的档位（分钟）。
  *
- * 与调价页 `AutoPricing` 的间隔下拉（30/60/120，下限 30）最慢一档一致——
+ * 与调价页 `AutoPricing` 的间隔下拉（120/240/480，下限 120）最慢一档一致——
  * 建议一个下拉里选不到的值，用户照着做都做不到。
  */
-const THROTTLE_INTERVAL_MINUTES = 120;
+const THROTTLE_INTERVAL_MINUTES = 480;
 
 /**
  * 这个错误码是不是「被网站挡住」（只能等 / 加长间隔，不能立刻重试）。

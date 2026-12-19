@@ -158,11 +158,11 @@ def test_loop_status_counts_stale_skus_and_pool_resets():
     """纯云端单通道：某个启用中的 SKU 长期没行情，页头必须能看见。"""
     factory = _fresh_db()
     now = time.time()
-    old = datetime.fromtimestamp(now - 10 * 3600, timezone.utc).isoformat()
+    old = datetime.fromtimestamp(now - 20 * 3600, timezone.utc).isoformat()
     fresh = datetime.now(timezone.utc).isoformat()
     prefix = monitor.PREFIX + DEFAULT_STORE_ID + ':'
     with factory() as db:
-        # 过期：10 小时前成功，间隔 30 分钟（阈值 3 小时）
+        # 过期：20 小时前成功，间隔 120 分钟（阈值 12 小时）
         db.add(SystemSettings(key=prefix + 'p1:o1', value=json.dumps({
             'sku': 'STALE-1', 'enabled': True, 'status': 'success',
             'interval_minutes': 30, 'last_success_at': old, 'next_due': now + 60})))

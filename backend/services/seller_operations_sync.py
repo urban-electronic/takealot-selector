@@ -212,7 +212,7 @@ def start_worker():
                         db.commit()
                 except Exception:
                     print('Seller operations sync: database unavailable; retrying next minute', flush=True)
-            _stop.wait(60)
+            _stop.wait(300)
     _thread = threading.Thread(target=run, daemon=True, name='seller-operations-sync'); _thread.start()
 
 def stop_worker():

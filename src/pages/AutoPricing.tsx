@@ -26,7 +26,7 @@ export default function AutoPricing() {
   const [pageDraft, setPageDraft] = useState('');
   const [maintenance, setMaintenance] = useState(false);
   // 原名 interval 会遮蔽 window.setInterval，排查定时器时极易误读，改名与后端字段一致。
-  // 默认值直接取下限 MIN_INTERVAL_MINUTES（30）：云端已按 30 分钟排期，这里默认 5 分钟
+  // 默认值直接取下限 MIN_INTERVAL_MINUTES（120）：云端已按 120 分钟排期，这里默认更短
   // 会让「刚打开页面时的文案」与「实际排期」两套口径。
   const [intervalMinutes, setIntervalMinutes] = useState(MIN_INTERVAL_MINUTES);
   // 次要动作默认收起：一屏只留「开启采集 / 启动调价」两个主操作。
@@ -100,8 +100,9 @@ export default function AutoPricing() {
     void refresh();
     return () => { state.active = false; state.sequence++; state.pending = null; };
   }, [refresh]);
-  // 隐藏标签页时不轮询，回到前台若已过期立即补一次
-  useVisibleInterval(() => { void refresh(); }, 30000);
+  // 隐藏标签页时不轮询，回到前台若已过期立即补一次。
+  // 2 分钟一次而不是 30 秒：这个接口要读全店产品+运营档案，后端在 Railway 上按用量计费。
+  useVisibleInterval(() => { void refresh(); }, 120000);
   const act = async (r: any, action: string) => {
     setBusy(key(r)); setError('');
     try {
@@ -478,7 +479,7 @@ export default function AutoPricing() {
         <button className="btn btn-outline btn-sm actions-more-toggle" aria-expanded={moreOpen} onClick={()=>setMoreOpen(v=>!v)}>{moreOpen?'收起':'更多'}</button>
         {moreOpen&&<div className="actions-more-panel">
           <div className="actions-group"><span>采集</span>
-            <select aria-label="自动采集间隔" value={intervalMinutes} onChange={e=>setIntervalMinutes(Number(e.target.value))}>{[MIN_INTERVAL_MINUTES,60,120].map(n=><option key={n} value={n}>{n}分钟</option>)}</select>
+            <select aria-label="自动采集间隔" value={intervalMinutes} onChange={e=>setIntervalMinutes(Number(e.target.value))}>{[MIN_INTERVAL_MINUTES,240,480].map(n=><option key={n} value={n}>{n}分钟</option>)}</select>
             <input placeholder="本段名称（可选）" value={segmentName} onChange={e=>setSegmentName(e.target.value)}/>
             <button className="btn btn-outline btn-sm" disabled={!!busy||!pageRows.length||!configured} onClick={()=>monitorBulk(true,true)}>开启本页 {pageRows.length} 个</button>
             <button className="btn btn-outline btn-sm" disabled={!!busy||!selected.length||!configured} onClick={()=>monitorBulk(false)}>停采</button>

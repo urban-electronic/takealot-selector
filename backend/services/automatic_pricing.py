@@ -778,7 +778,7 @@ def start_worker():
                     process(row_id)
             except Exception:
                 print('Automatic pricing worker unavailable; will retry', flush=True)
-            _stop.wait(30)
+            _stop.wait(60)
     _thread = threading.Thread(target=run, daemon=True, name='automatic-pricing'); _thread.start()
 
 def stop_worker(): _stop.set()

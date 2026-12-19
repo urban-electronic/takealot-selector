@@ -26,7 +26,7 @@ export default function PipelinePlan({ product, open = false }: { product: Produ
     return () => { active.current = false; };
   }, [product.id]);
   // 隐藏标签页时不轮询；回到前台若已过期立即补一次
-  useVisibleInterval(() => { load().catch(e => active.current && setMessage(e.message)); }, 60000);
+  useVisibleInterval(() => { load().catch(e => active.current && setMessage(e.message)); }, 120000);
   const save = async () => {
     setBusy(true); setMessage('');
     try {

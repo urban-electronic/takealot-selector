@@ -154,7 +154,7 @@ def test_stuck_next_due_is_pulled_back_to_the_interval():
     attempted = 1791911832.830321
     record['next_due'] = attempted + 5 * 24 * 3600     # 被排到 5 天后
     fixed, actions = repair_monitor(record, now=1791912000)
-    assert fixed['next_due'] == attempted + 30 * 60
+    assert fixed['next_due'] == attempted + 120 * 60
     assert fixed['next_due'] < attempted + MAX_BACKOFF_SECONDS
     assert any('next_due' in a for a in actions)
 

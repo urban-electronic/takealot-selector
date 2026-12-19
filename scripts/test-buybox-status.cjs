@@ -403,13 +403,13 @@ async function fleetScenario(rowsFixture, inspect) {
       check(bar.textContent.includes('网站要求人工验证'), 'header names the cause in plain language');
       // 被网站挡住时只改间隔，不立刻再试一次——否则页面正文劝「别反复点」，
       // 按钮自己却在点。
-      const widen = [...bar.querySelectorAll('button')].find(b => b.textContent.includes('改为 120 分钟'));
+      const widen = [...bar.querySelectorAll('button')].find(b => b.textContent.includes('改为 480 分钟'));
       check(!!widen, 'a widen-interval action is offered for blocked rows');
       check(!bar.textContent.includes('并重试'), 'blocked rows are not retried immediately');
       await act(async () => widen.click());
       check(bulkCalls.length === 1, 'widening the interval calls the bulk endpoint once');
       check(bulkCalls[0].enabled === true, 'widening keeps collection enabled');
-      check(bulkCalls[0].interval_minutes === 120, 'throttled rows widen the interval instead of hammering');
+      check(bulkCalls[0].interval_minutes === 480, 'throttled rows widen the interval instead of hammering');
       check(bulkCalls[0].keep_backoff === true, 'blocked rows keep their existing backoff');
       check(bulkCalls[0].items.length === 1, 'only the stuck rows are targeted');
     } finally { act(() => dense.unmount()); }
@@ -427,8 +427,8 @@ async function fleetScenario(rowsFixture, inspect) {
       check(!!retry && retry.textContent.includes('重试 1 个'), 'self-inflicted faults offer an immediate retry');
       await act(async () => retry.click());
       check(bulkCalls.length === 1 && !bulkCalls[0].keep_backoff, 'immediate retry clears the backoff');
-      // 页面间隔档位的最小值就是云端最小间隔（30 分钟），重试沿用它、不擅自跳到 120。
-      check(bulkCalls[0].interval_minutes === 30, 'immediate retry keeps the page interval instead of widening to 120');
+      // 页面间隔档位的最小值就是云端最小间隔（120 分钟），重试沿用它、不擅自跳到 480。
+      check(bulkCalls[0].interval_minutes === 120, 'immediate retry keeps the page interval instead of widening to 480');
     } finally { act(() => fault.unmount()); }
   }
   {
@@ -586,14 +586,14 @@ async function fleetScenario(rowsFixture, inspect) {
     const blockedLow = { product_id: 'p2', offer_id: 'o2', monitor: { status: 'error', enabled: true, error_code: 'site_challenge', interval_minutes: 5 } };
     const fleet = status.describeFleet([healthy, blockedLow], { now: Date.now() });
     check(fleet.blocked === 1, 'the throttled row is counted as blocked');
-    check(fleet.suggestedInterval === 120, 'a blocked row still at 5 minutes can still be widened');
+    check(fleet.suggestedInterval === 480, 'a blocked row still at 5 minutes can still be widened');
     check(!/已是/.test(fleet.action), 'the bar must not claim the interval is already at its slowest');
   }
   // 反过来：被挡住的行都到了最慢档，就不要再劝「把间隔调到 120 分钟」——那条指令
   // 点下去什么都不会变（FLEET-ADVICE-01 的原意）。
   {
     const blocked = (id, minutes) => ({ product_id: id, offer_id: 'o', monitor: { status: 'error', enabled: true, error_code: 'site_challenge', interval_minutes: minutes } });
-    const fleet = status.describeFleet([blocked('a', 120), blocked('b', 240)], { now: Date.now() });
+    const fleet = status.describeFleet([blocked('a', 480), blocked('b', 480)], { now: Date.now() });
     check(fleet.suggestedInterval === null, 'nothing to widen when every blocked row is already slow');
     check(/已是/.test(fleet.action), 'the bar says the interval is already at its slowest');
   }

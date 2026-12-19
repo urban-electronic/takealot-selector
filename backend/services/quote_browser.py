@@ -56,7 +56,7 @@ BLOCK_IMAGES = (os.environ.get('BUYBOX_BLOCK_IMAGES', '0') or '0').strip().lower
 # 空闲回收：锁空闲且没有采集任务在飞时，若该 profile 还有 Chromium 进程活着，
 # 超过这个秒数就强杀。context.close() 在 CLEANUP_TIMEOUT 内关不掉时会留活口，
 # 而一个活着的有头 Chromium 就是 1GB 起——这条是「无任务时仍常驻」的兜底。
-IDLE_CLOSE_SECONDS = int(os.environ.get('BUYBOX_BROWSER_IDLE_SECONDS', '300') or 300)
+IDLE_CLOSE_SECONDS = int(os.environ.get('BUYBOX_BROWSER_IDLE_SECONDS', '60') or 60)
 
 # 关闭动作的上限。采集超时被取消时，收尾代码就在「已经被取消」的协程里跑：
 # 这时如果 context.close() 也跟着卡住（浏览器进程无响应），整个取消流程永远走不完，
@@ -275,7 +275,7 @@ def _idle_guard_loop():
     只读进程表，不碰任何采集状态；真动手时也只杀自己 profile 的进程。
     """
     while True:
-        time.sleep(30)
+        time.sleep(60)
         try:
             killed = _reap_idle_browser()
             if killed:

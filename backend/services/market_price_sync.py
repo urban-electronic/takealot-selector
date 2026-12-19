@@ -33,7 +33,7 @@ AUTO_SOURCES = ('', '官网', '官网自动')
 STALE_AFTER = 3
 
 INTERVAL_HOURS = float(os.environ.get('MARKET_PRICE_SYNC_INTERVAL_HOURS', '24'))
-TICK_SECONDS = int(os.environ.get('MARKET_PRICE_SYNC_TICK_SECONDS', '1800'))
+TICK_SECONDS = int(os.environ.get('MARKET_PRICE_SYNC_TICK_SECONDS', '3600'))
 DISABLED = os.environ.get('MARKET_PRICE_SYNC_DISABLED', '').strip() in ('1', 'true', 'yes')
 STATE_KEY = 'market_price_sync:last'
 
