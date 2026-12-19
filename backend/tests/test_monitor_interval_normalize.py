@@ -27,19 +27,19 @@ def test_raises_historical_five_minute_rows_to_the_floor():
         seed(db, 'ten', interval_minutes=10, enabled=True)
         stats = normalize_monitor_intervals(db)
         assert stats['changed'] == 2
-        assert read(db, 'five')['interval_minutes'] == MIN_INTERVAL_MINUTES == 30
-        assert read(db, 'ten')['interval_minutes'] == 30
+        assert read(db, 'five')['interval_minutes'] == MIN_INTERVAL_MINUTES == 120
+        assert read(db, 'ten')['interval_minutes'] == 120
 
 
 def test_does_not_shrink_user_chosen_slower_intervals():
-    """60/120 是用户主动选的，不能被"归一"抹平回 30。"""
+    """240/480 是用户主动选的慢档，不能被"归一"抹平回下限。"""
     with database() as db:
-        seed(db, 'hour', interval_minutes=60, enabled=True)
-        seed(db, 'twohour', interval_minutes=120, enabled=True)
+        seed(db, 'fourhour', interval_minutes=240, enabled=True)
+        seed(db, 'eighthour', interval_minutes=480, enabled=True)
         stats = normalize_monitor_intervals(db)
         assert stats['changed'] == 0 and stats['already'] == 2
-        assert read(db, 'hour')['interval_minutes'] == 60
-        assert read(db, 'twohour')['interval_minutes'] == 120
+        assert read(db, 'fourhour')['interval_minutes'] == 240
+        assert read(db, 'eighthour')['interval_minutes'] == 480
 
 
 def test_leaves_scheduling_and_business_fields_untouched():
@@ -50,7 +50,7 @@ def test_leaves_scheduling_and_business_fields_untouched():
              revision=7, last_success_at='2026-11-06T10:00:00+00:00', last_result='成功', sku='K-1')
         normalize_monitor_intervals(db)
         value = read(db, 'keep')
-        assert value['interval_minutes'] == 30
+        assert value['interval_minutes'] == 120
         assert value['next_due'] == due and value['status'] == 'success'
         assert value['revision'] == 7 and value['enabled'] is True
         assert value['last_success_at'] == '2026-11-06T10:00:00+00:00'
@@ -94,5 +94,5 @@ def test_reports_rewritten_samples_for_the_startup_log():
         seed(db, 'five', interval_minutes=5)
         stats = normalize_monitor_intervals(db)
         assert stats['scanned'] >= 1
-        assert stats['samples'][0]['from'] == 5 and stats['samples'][0]['to'] == 30
+        assert stats['samples'][0]['from'] == 5 and stats['samples'][0]['to'] == 120
         assert stats['samples'][0]['key'] == monitor_key('five')

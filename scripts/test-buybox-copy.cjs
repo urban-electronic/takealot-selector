@@ -51,13 +51,13 @@ check(humanUntil(3 * MIN) === '约 3 分钟后', 'minute countdown is rounded up
 check(humanUntil(2 * 60 * MIN) === '约 2 小时后', 'hour countdown is used beyond an hour');
 
 // ---- 新鲜度按各自间隔判定，而不是写死分钟数 ------------------------------------
-// 缺 interval_minutes 时按云端最小间隔（30 分钟）算，所以阈值是 60 / 180 分钟：
-// 12 分钟前、40 分钟前的报价在 30 分钟一轮下本来就是新鲜的，判成「偏旧」会让
-// 每一条正常记录都挂上黄色警告。要测 aging/stale 必须越过 30 分钟的倍数。
-check(quoteFreshness({ last_success_at: ago(4 * MIN) }, NOW).fresh === 'fresh', '4 分钟 < 2×30 分钟 判为新鲜');
-check(quoteFreshness({ last_success_at: ago(40 * MIN) }, NOW).fresh === 'fresh', '40 分钟在 30 分钟一轮下仍是新鲜');
-check(quoteFreshness({ last_success_at: ago(90 * MIN) }, NOW).fresh === 'aging', '90 分钟落在 2~6 个间隔之间判为偏旧');
-check(quoteFreshness({ last_success_at: ago(200 * MIN) }, NOW).fresh === 'stale', '200 分钟超过 6 个间隔判为过期');
+// 缺 interval_minutes 时按云端最小间隔（120 分钟）算，所以阈值是 240 / 720 分钟：
+// 12 分钟前、40 分钟前的报价在 120 分钟一轮下本来就是新鲜的，判成「偏旧」会让
+// 每一条正常记录都挂上黄色警告。要测 aging/stale 必须越过 120 分钟的倍数。
+check(quoteFreshness({ last_success_at: ago(4 * MIN) }, NOW).fresh === 'fresh', '4 分钟 < 2×120 分钟 判为新鲜');
+check(quoteFreshness({ last_success_at: ago(40 * MIN) }, NOW).fresh === 'fresh', '40 分钟在 120 分钟一轮下仍是新鲜');
+check(quoteFreshness({ last_success_at: ago(300 * MIN) }, NOW).fresh === 'aging', '300 分钟落在 2~6 个间隔之间判为偏旧');
+check(quoteFreshness({ last_success_at: ago(800 * MIN) }, NOW).fresh === 'stale', '800 分钟超过 6 个间隔判为过期');
 check(
   quoteFreshness({ last_success_at: ago(20 * MIN), interval_minutes: 60 }, NOW).fresh === 'fresh',
   '同一个 20 分钟，在 60 分钟间隔下仍然是新鲜的',
@@ -135,7 +135,7 @@ check(freshAuto.label === '自动采集', 'auto collection says so');
 check(freshAuto.headline.includes('2 分钟前'), 'headline carries the data age');
 check(freshAuto.action === '', 'a healthy row asks nothing of the user');
 
-const agingManual = describeCollection({ status: 'success', last_success_at: ago(90 * MIN) }, ctx());
+const agingManual = describeCollection({ status: 'success', last_success_at: ago(300 * MIN) }, ctx());
 required(agingManual);
 check(agingManual.tone === 'warning', 'aging manual data is a warning');
 check(agingManual.action.includes('立即采集'), 'manual aging data tells the user to refresh');
@@ -215,7 +215,7 @@ check(fleetBad.summary.includes('1 个 SKU 采集失败'), 'fleet states how man
 check(fleetBad.summary.includes('网站要求人工验证'), 'fleet states the dominant plain-language reason');
 check(fleetBad.action.length > 0, 'fleet always offers an action when something is broken');
 check(fleetBad.retryable === 0 && fleetBad.blocked === 1, '被网站挡住的行只算 blocked，不算可重试');
-check(fleetBad.suggestedInterval === 120, 'throttling suggests a longer interval');
+check(fleetBad.suggestedInterval === 480, 'throttling suggests a longer interval');
 check(fleetBad.tone === 'warning', 'partial failure is a warning, not a neutral state');
 
 // 自身故障（解析器/网络）才是可以一键重试的；这两类必须分开计数，
@@ -236,20 +236,20 @@ check(fleetAllBad.tone === 'danger', 'total failure is a danger');
 const fleetLocal = describeFleet(rows, ctx({ collectorSource: 'local_collector' }));
 check(fleetBad.action.includes('启动本机采集器'), 'cloud path points at the local collector as the workaround');
 check(!fleetLocal.action.includes('启动本机采集器'), 'an already-online collector is not told to start itself');
-check(fleetLocal.action.includes('120 分钟'), 'local path still suggests a longer interval');
+check(fleetLocal.action.includes('480 分钟'), 'local path still suggests a longer interval');
 
-// 用户照着「把间隔调到 120 分钟」做完之后：间隔已经是 120，按钮靠 suggestedInterval
+// 用户照着「把间隔调到 480 分钟」做完之后：间隔已经是 480，按钮靠 suggestedInterval
 // 才出现（此时必须为 null），文案也不能再重复那句已经做完的指令——否则状态条上
 // 挂着一句永远做不完的话，点不到任何东西，看起来就像按钮坏了。
 const rowsWidened = [
-  { monitor: { status: 'success', enabled: true, interval_minutes: 120, last_success_at: ago(2 * MIN) } },
-  { monitor: { status: 'error', error_code: 'site_challenge', enabled: true, interval_minutes: 120, last_success_at: ago(30 * MIN) } },
+  { monitor: { status: 'success', enabled: true, interval_minutes: 480, last_success_at: ago(2 * MIN) } },
+  { monitor: { status: 'error', error_code: 'site_challenge', enabled: true, interval_minutes: 480, last_success_at: ago(30 * MIN) } },
 ];
 const fleetWidened = describeFleet(rowsWidened, ctx());
-check(fleetWidened.suggestedInterval === null, '间隔已是 120 时不再建议改间隔（也就没有按钮）');
-check(!fleetWidened.action.includes('把间隔调到'), '间隔已是 120 时不再劝用户调间隔');
-check(fleetWidened.action.includes('等网站验证解除'), '间隔已是 120 时说明还能做什么');
-check(fleetWidened.action.includes('120 分钟'), '间隔已是 120 时把当前档位写出来');
+check(fleetWidened.suggestedInterval === null, '间隔已是 480 时不再建议改间隔（也就没有按钮）');
+check(!fleetWidened.action.includes('把间隔调到'), '间隔已是 480 时不再劝用户调间隔');
+check(fleetWidened.action.includes('等网站验证解除'), '间隔已是 480 时说明还能做什么');
+check(fleetWidened.action.includes('480 分钟'), '间隔已是 480 时把当前档位写出来');
 const fleetWidenedLocal = describeFleet(rowsWidened, ctx({ collectorSource: 'local_collector' }));
 check(!fleetWidenedLocal.action.includes('启动本机采集器'), '本机采集器在线时仍不劝它启动');
 check(!fleetWidenedLocal.action.includes('把间隔调到'), '本机采集器路径同样不再重复已做完的指令');

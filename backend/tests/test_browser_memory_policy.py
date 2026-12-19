@@ -85,9 +85,9 @@ def test_block_images_flag_is_opt_in(qb, monkeypatch):
 def test_idle_close_seconds_default_and_override(qb, monkeypatch):
     monkeypatch.delenv('BUYBOX_BROWSER_IDLE_SECONDS', raising=False)
     module = qb()
-    assert module.IDLE_CLOSE_SECONDS == 300
-    module = qb(BUYBOX_BROWSER_IDLE_SECONDS='60')
     assert module.IDLE_CLOSE_SECONDS == 60
+    module = qb(BUYBOX_BROWSER_IDLE_SECONDS='120')
+    assert module.IDLE_CLOSE_SECONDS == 120
     monkeypatch.delenv('BUYBOX_BROWSER_IDLE_SECONDS', raising=False)
     importlib.reload(module)
 

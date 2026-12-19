@@ -13,7 +13,7 @@ export default function ReplenishmentAlerts() {
       .catch(e => { if (active.current) setError(e.message); });
   }, []);
   useEffect(() => { active.current = true; refresh(); return () => { active.current = false; }; }, [refresh]);
-  useVisibleInterval(refresh, 60000);
+  useVisibleInterval(refresh, 120000);
   if (!rows.length && !error) return null;
   const summary = summarizeAlerts(rows);
   // 库存/采购数据过期时，这几个缺口数字是用旧数据算的。补货计划页每行都标了

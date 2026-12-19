@@ -24,7 +24,7 @@ THREAD_WARN = 100
 # 一旦开始单调上涨，说明容器里没有 init 在回收孤儿进程——那就是 2026-10-21
 # 那次「pids 攒满 1000 → 起不了线程 → 图片全线 500」的前兆。
 ZOMBIE_WARN = 50
-WATCHDOG_INTERVAL = 300
+WATCHDOG_INTERVAL = 900
 
 
 def _read(path):

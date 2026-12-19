@@ -114,15 +114,15 @@ def _reset_pool():
         _pool_dirty = False
 
 
-# 云端采集的最小间隔（分钟）。过渡期把云端 Playwright 采集降频到 30 分钟：
+# 云端采集的最小间隔（分钟）。云端 Playwright 采集降到 2 小时一轮：
 # 高频采集交给本机 native-collector（它在线时云端整轮让位、不启 Chromium），
-# 云端只在本机离线 120 秒后按这个下限兜底。Railway 账单主要压在采集上，降频
-# 是为了在搬机完成前先把常驻消耗压下来。
+# 云端只在本机离线 120 秒后按这个下限兜底。Railway 按内存/CPU 用量计费，
+# 采集是常驻消耗的大头，再降一档把账单压下来。
 #
-# 这个值同时是**排期下限**，不只默认值：库里历史行写的 5 分钟、界面旧档位传上来的
-# 5/10/15 都按 30 分钟排期。否则会出现「配置写 5、实际按 30 跑」两套口径，
-# 界面上的新鲜度判定就会拿 5 分钟当基准，把正常的 30 分钟一轮全报成过期。
-MIN_INTERVAL_MINUTES = 30
+# 这个值同时是**排期下限**，不只默认值：库里历史行写的 5/30 分钟、界面旧档位
+# 传上来的 5/10/15/30/60 都按 120 分钟排期。否则会出现「配置写 30、实际按 120
+# 跑」两套口径，界面上的新鲜度判定就会拿旧间隔当基准，把正常记录报成过期。
+MIN_INTERVAL_MINUTES = 120
 DEFAULT_INTERVAL_MINUTES = MIN_INTERVAL_MINUTES
 
 
@@ -382,14 +382,14 @@ def process(row_id):
             db.commit()
 
 def _maybe_repair(db):
-    """每 5 分钟修一次记录，其余循环直接跳过。
+    """每 30 分钟修一次记录，其余循环直接跳过。
 
-    循环本身 10 秒一转，每条记录都全表扫一遍没必要；5 分钟已经远快于任何
-    用户能感知的恢复时间，也和最短采集间隔一致。
+    循环本身 30 秒一转，每条记录都全表扫一遍没必要；30 分钟已经远快于任何
+    用户能感知的恢复时间。
     """
     global _last_repair_at
     now = time.time()
-    if now - _last_repair_at < 300:
+    if now - _last_repair_at < 1800:
         return
     _last_repair_at = now
     try:
@@ -430,7 +430,7 @@ def start_worker():
                     _maybe_repair(db)
                     if local_active(db):
                         _record_cycle(db, 0, 'local_collector')
-                        _stop.wait(10)
+                        _stop.wait(30)
                         continue
                     jobs=[]
                     for row in db.query(SystemSettings).filter(SystemSettings.key.startswith(PREFIX+DEFAULT_STORE_ID+':')).all():
@@ -465,16 +465,16 @@ def start_worker():
                         _record_round_seconds(db, time.time()-round_started, len(jobs))
             except Exception:
                 print('Buybox collection worker unavailable; retry scheduled',flush=True)
-            _stop.wait(10)
+            _stop.wait(30)
     _thread=threading.Thread(target=run,daemon=True,name='buybox-monitor');_thread.start()
     if _supervisor is None or not _supervisor.is_alive():
         _supervisor=threading.Thread(target=_supervise,daemon=True,name='buybox-supervisor');_supervisor.start()
 
 
 def _supervise():
-    """采集是自动调价的上游。线程万一死掉不能静默停摆，这里每 30 秒确认一次并拉起。"""
+    """采集是自动调价的上游。线程万一死掉不能静默停摆，这里每 2 分钟确认一次并拉起。"""
     while True:
-        time.sleep(30)
+        time.sleep(120)
         try:
             if not _stopped and not (_thread and _thread.is_alive()):
                 print('Buybox worker was not alive; restarting',flush=True)

@@ -29,7 +29,7 @@ export default function Replenishment() {
   const refresh = async () => { setOverview(await getOperationsOverview()); setError(''); };
   useEffect(() => { refresh().catch(e => setError(e.message)); }, []);
   // 隐藏标签页时不轮询；回到前台若已过期立即补一次
-  useVisibleInterval(() => { refresh().catch(e => setError(e.message)); }, 60000);
+  useVisibleInterval(() => { refresh().catch(e => setError(e.message)); }, 120000);
   useEffect(() => { setPage(1); }, [search, level, mode, view, onlyAction, hideEmpty]);
   useEffect(() => {
     if (!selected) return;

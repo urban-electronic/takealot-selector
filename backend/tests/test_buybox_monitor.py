@@ -93,21 +93,21 @@ def test_failed_collection_preserves_old_quote_and_backs_off(monkeypatch):
     client,result=run(monkeypatch,error=True)
     assert result['status']=='error' and result['buybox_price']==95 and result['failures']==1
     assert result['last_success_at']=='2026-10-12T00:00:00+00:00' and not client.patch.called
-    assert result['next_due']>monitor.time.time()+1700
+    assert result['next_due']>monitor.time.time()+7100
 
 def test_site_challenge_retries_at_user_interval_instead_of_six_hours(monkeypatch):
     # 复现：站点持续拦截时，第 5 次失败后旧逻辑排到 6 小时后（17:26 -> 03:44）。
     _,result=run(monkeypatch,error_payload={'error':'site_challenge'},failures=5)
     assert result['status']=='error' and result['error_code']=='site_challenge'
     assert result['failures']==6
-    # 30 分钟间隔、已失败 6 次：新逻辑仍按间隔重试，不再放大到 6 小时。
-    assert monitor.time.time()+1700 < result['next_due'] <= monitor.time.time()+1830
+    # 120 分钟间隔、已失败 6 次：新逻辑仍按间隔重试，不再放大到 6 小时。
+    assert monitor.time.time()+7100 < result['next_due'] <= monitor.time.time()+7230
 
 def test_rate_limited_and_forbidden_are_both_treated_as_site_block(monkeypatch):
     for payload in ({'diagnostics':{'http_status':429}},{'diagnostics':{'http_status':403}}):
         _,result=run(monkeypatch,error_payload=payload,failures=5)
         assert result['error_code'] in monitor.THROTTLED_CODES
-        assert result['next_due'] <= monitor.time.time()+1830
+        assert result['next_due'] <= monitor.time.time()+7230
 
 def test_genuine_fault_keeps_exponential_backoff(monkeypatch):
     # 解析器异常是本程序故障，指数退避仍然生效：5 次失败后间隔 30 分钟 -> 8 小时封顶 6 小时。
@@ -130,7 +130,7 @@ def test_collector_crash_does_not_inherit_stale_price_not_found(monkeypatch):
     # 采集器不可用不是网站拦截，别混进「等验证解除」的分支；但也不该指数退避——
     # 它是可自愈的瞬时故障，按用户间隔重试即可，否则一次启动抖动就是 6 小时停采。
     assert result['error_code'] not in monitor.THROTTLED_CODES
-    assert result['next_due'] <= monitor.time.time() + 1830
+    assert result['next_due'] <= monitor.time.time() + 7230
 
 def test_busy_browser_retries_at_user_interval_instead_of_backing_off_for_hours(monkeypatch):
     # 复现：浏览器被一个卡死任务占着，process() 记 collector_busy。它既不是网站
@@ -142,7 +142,7 @@ def test_busy_browser_retries_at_user_interval_instead_of_backing_off_for_hours(
     assert result['status']=='error' and result['error_code']=='collector_busy'
     assert result['error'].startswith('采集浏览器被上一个任务占用')
     assert result['error_code'] not in monitor.THROTTLED_CODES
-    assert result['next_due'] <= monitor.time.time() + 1830
+    assert result['next_due'] <= monitor.time.time() + 7230
 
 
 def test_value_error_still_keeps_classified_code(monkeypatch):
